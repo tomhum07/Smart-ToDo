@@ -110,13 +110,25 @@ using (var scope = app.Services.CreateScope())
                 "Content" character varying(4000) NOT NULL DEFAULT '',
                 "ColorHex" character varying(16) NOT NULL DEFAULT '#FEF3C7',
                 "AuthorName" character varying(120) NOT NULL DEFAULT '',
+                "ImageUrlsJson" text NOT NULL DEFAULT '[]',
                 "UpdatedAt" bigint NOT NULL
             );
+            ALTER TABLE "WorkspaceNotes"
+                ADD COLUMN IF NOT EXISTS "ImageUrlsJson" text NOT NULL DEFAULT '[]';
         """);
     }
     else
     {
         db.Database.EnsureCreated();
+        try
+        {
+            db.Database.ExecuteSqlRaw(
+                """ALTER TABLE "WorkspaceNotes" ADD COLUMN "ImageUrlsJson" TEXT NOT NULL DEFAULT '[]';""");
+        }
+        catch
+        {
+            // Cột đã tồn tại trên SQLite local
+        }
     }
 }
 

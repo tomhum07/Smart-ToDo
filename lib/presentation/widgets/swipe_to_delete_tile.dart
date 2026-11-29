@@ -2,25 +2,32 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
-/// Widget quẹt trái để mở nút "Xóa" màu đỏ giống giỏ hàng Shopee.
-/// - Chỉ hiển thị nền đỏ "Xóa" khi người dùng thực sự kéo sang trái (tránh xuyên thấu qua thẻ đã hoàn thành).
-/// - Quẹt phải hoặc chạm vào nội dung đang mở sẽ đóng lại.
-/// - Chạm nút "Xóa" sẽ đóng và gọi callback [onDelete].
+/// Widget quẹt trái để mở nút "Xóa" màu đỏ giống giỏ hàng Shopee,
+/// và tùy chọn quẹt phải để mở nút "Sửa" màu xanh (khi truyền [onEdit]).
+/// - Chỉ hiển thị nền hành động khi người dùng thực sự kéo (tránh xuyên thấu qua thẻ đã hoàn thành).
+/// - Kéo ngược lại hoặc chạm vào nội dung đang mở sẽ đóng lại.
+/// - Chạm nút "Xóa" sẽ đóng và gọi [onDelete]; chạm nút "Sửa" sẽ đóng và gọi [onEdit] ngay lập tức.
 class SwipeToDeleteTile extends StatefulWidget {
   final Widget child;
   final VoidCallback onDelete;
+  final VoidCallback? onEdit;
   final double actionWidth;
   final BorderRadius borderRadius;
   final String deleteLabel;
+  final String editLabel;
+  final Color editColor;
   final bool showIcon;
 
   const SwipeToDeleteTile({
     super.key,
     required this.child,
     required this.onDelete,
+    this.onEdit,
     this.actionWidth = 84,
     this.borderRadius = const BorderRadius.all(Radius.circular(12)),
     this.deleteLabel = 'Xóa',
+    this.editLabel = 'Sửa',
+    this.editColor = const Color(0xFF2563EB),
     this.showIcon = true,
   });
 
@@ -35,10 +42,13 @@ class _SwipeToDeleteTileState extends State<SwipeToDeleteTile>
   @override
   void initState() {
     super.initState();
+    // 0.0 = đóng, 1.0 = mở nút Xóa (quẹt trái), -1.0 = mở nút Sửa (quẹt phải)
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 180),
-      value: 0.0, // 0.0 = đóng, 1.0 = mở hết actionWidth
+      lowerBound: -1.0,
+      upperBound: 1.0,
+      value: 0.0,
     );
   }
 
@@ -50,27 +60,45 @@ class _SwipeToDeleteTileState extends State<SwipeToDeleteTile>
 
   void _handleDragUpdate(DragUpdateDetails details) {
     final delta = details.primaryDelta ?? 0;
+    final minBound = widget.onEdit != null ? -1.0 : 0.0;
     final nextValue = (_controller.value - delta / widget.actionWidth)
-        .clamp(0.0, 1.0);
+        .clamp(minBound, 1.0);
     _controller.value = nextValue;
   }
 
   void _handleDragEnd(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
-    final shouldOpen =
-        velocity < -200 || (velocity <= 200 && _controller.value >= 0.35);
-    if (shouldOpen) {
-      if (_controller.value < 0.99) {
-        HapticFeedback.selectionClick();
+    final v = _controller.value;
+
+    if (v > 0 || (v == 0 && velocity < -200)) {
+      final shouldOpenDelete =
+          velocity < -200 || (velocity <= 200 && v >= 0.35);
+      if (shouldOpenDelete) {
+        if (v < 0.99) {
+          HapticFeedback.selectionClick();
+        }
+        _controller.animateTo(1.0, curve: Curves.easeOutCubic);
+      } else {
+        _controller.animateTo(0.0, curve: Curves.easeOutCubic);
       }
-      _controller.animateTo(1.0, curve: Curves.easeOutCubic);
+    } else if (widget.onEdit != null && (v < 0 || (v == 0 && velocity > 200))) {
+      final shouldOpenEdit =
+          velocity > 200 || (velocity >= -200 && v <= -0.35);
+      if (shouldOpenEdit) {
+        if (v > -0.99) {
+          HapticFeedback.selectionClick();
+        }
+        _controller.animateTo(-1.0, curve: Curves.easeOutCubic);
+      } else {
+        _controller.animateTo(0.0, curve: Curves.easeOutCubic);
+      }
     } else {
       _controller.animateTo(0.0, curve: Curves.easeOutCubic);
     }
   }
 
   void _close() {
-    if (_controller.value > 0) {
+    if (_controller.value.abs() > 0.001) {
       _controller.animateTo(0.0, curve: Curves.easeOutCubic);
     }
   }
@@ -78,6 +106,12 @@ class _SwipeToDeleteTileState extends State<SwipeToDeleteTile>
   void _handleDeleteTap() {
     _close();
     widget.onDelete();
+  }
+
+  void _handleEditTap() {
+    // Đặt lại vị trí ngay lập tức để không xung đột animation với bottom sheet / trang sửa mở lên
+    _controller.value = 0.0;
+    widget.onEdit?.call();
   }
 
   @override
@@ -91,14 +125,59 @@ class _SwipeToDeleteTileState extends State<SwipeToDeleteTile>
           animation: _controller,
           builder: (context, child) {
             final value = _controller.value;
-            final isRevealing = value > 0.001;
-            final isOpen = value > 0.05;
+            final isRevealingDelete = value > 0.001;
+            final isRevealingEdit = widget.onEdit != null && value < -0.001;
+            final isRevealing = isRevealingDelete || isRevealingEdit;
+            final isOpen = value.abs() > 0.05;
             final dx = -value * widget.actionWidth;
 
             return Stack(
               children: [
-                // Chỉ dựng nút đỏ "Xóa" khi người dùng đang quẹt sang trái
-                if (isRevealing)
+                // Nút xanh "Sửa" bên trái khi người dùng quẹt sang phải
+                if (isRevealingEdit)
+                  Positioned.fill(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _handleEditTap,
+                        child: Container(
+                          width: widget.actionWidth + 12,
+                          color: widget.editColor,
+                          alignment: Alignment.centerLeft,
+                          child: SizedBox(
+                            width: widget.actionWidth,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (widget.showIcon) ...[
+                                  const Icon(
+                                    LucideIcons.pencil,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(height: 3),
+                                ],
+                                Text(
+                                  widget.editLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+
+                // Nút đỏ "Xóa" bên phải khi người dùng quẹt sang trái
+                if (isRevealingDelete)
                   Positioned.fill(
                     child: Align(
                       alignment: Alignment.centerRight,
@@ -140,7 +219,7 @@ class _SwipeToDeleteTileState extends State<SwipeToDeleteTile>
                     ),
                   ),
 
-                // Nội dung thẻ phía trước trượt sang trái (có nền đục chống xuyên thấu khi kéo thẻ mờ)
+                // Nội dung thẻ phía trước trượt sang trái/phải (có nền đục chống xuyên thấu khi kéo thẻ mờ)
                 Transform.translate(
                   offset: Offset(dx, 0),
                   child: GestureDetector(
@@ -150,9 +229,10 @@ class _SwipeToDeleteTileState extends State<SwipeToDeleteTile>
                     onTap: isOpen ? _close : null,
                     child: AbsorbPointer(
                       absorbing: isOpen,
-                      child: isRevealing
-                          ? ColoredBox(color: opaqueBg, child: child)
-                          : child,
+                      child: ColoredBox(
+                        color: isRevealing ? opaqueBg : Colors.transparent,
+                        child: child,
+                      ),
                     ),
                   ),
                 ),

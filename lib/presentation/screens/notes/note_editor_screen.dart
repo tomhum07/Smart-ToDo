@@ -10,6 +10,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../data/models/note_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/note_provider.dart';
+import '../../widgets/full_screen_image_viewer.dart';
 
 /// Màn hình Soạn thảo Ghi chú đa phương tiện: 7 màu thẻ, ưu tiên & đính kèm NHIỀU ảnh.
 class NoteEditorScreen extends StatefulWidget {
@@ -234,6 +235,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                           final path = validLocalPaths[index];
                           return _ImagePreviewTile(
                             image: Image.file(File(path), fit: BoxFit.cover),
+                            onTap: () => FullScreenImageViewer.show(
+                              context,
+                              images: validLocalPaths
+                                  .map(GalleryImageItem.local)
+                                  .toList(),
+                              initialIndex: index,
+                            ),
                             onRemove: () => setState(
                               () => _localImagePaths.remove(path),
                             ),
@@ -255,6 +263,13 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
                             image: CachedNetworkImage(
                               imageUrl: url,
                               fit: BoxFit.cover,
+                            ),
+                            onTap: () => FullScreenImageViewer.show(
+                              context,
+                              images: _remoteImageUrls
+                                  .map(GalleryImageItem.network)
+                                  .toList(),
+                              initialIndex: index,
                             ),
                             onRemove: () => setState(
                               () => _remoteImageUrls.remove(url),
@@ -311,10 +326,12 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
 
 class _ImagePreviewTile extends StatelessWidget {
   final Widget image;
+  final VoidCallback onTap;
   final VoidCallback onRemove;
 
   const _ImagePreviewTile({
     required this.image,
+    required this.onTap,
     required this.onRemove,
   });
 
@@ -322,9 +339,12 @@ class _ImagePreviewTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Stack(
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: SizedBox(width: 120, height: 120, child: image),
+        GestureDetector(
+          onTap: onTap,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox(width: 120, height: 120, child: image),
+          ),
         ),
         Positioned(
           top: 4,

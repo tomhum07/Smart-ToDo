@@ -1229,6 +1229,7 @@ class _StandaloneTaskCard extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: SwipeToDeleteTile(
         key: ValueKey('swipe_standalone_${task.id}'),
+        onEdit: onEdit,
         onDelete: onDelete,
         child: AnimatedOpacity(
           duration: const Duration(milliseconds: 200),
