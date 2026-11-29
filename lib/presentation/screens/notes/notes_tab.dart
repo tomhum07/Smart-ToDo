@@ -12,6 +12,7 @@ import '../../../core/utils/responsive_layout.dart';
 import '../../../data/models/note_model.dart';
 import '../../../providers/note_provider.dart';
 import '../../widgets/filter_bar_widget.dart';
+import '../../widgets/full_screen_image_viewer.dart';
 import '../../widgets/swipe_to_delete_tile.dart';
 
 /// Tab Ghi chú đa phương tiện: Thanh lọc siêu gọn 1 hàng + OrientationBuilder 2/3 cột.
@@ -247,39 +248,42 @@ class _NoteGridCard extends StatelessWidget {
               ),
               if (note.hasImages) ...[
                 const SizedBox(height: 8),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: SizedBox(
-                    height: 68,
-                    width: double.infinity,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        _buildThumbnail(note),
-                        if (note.totalImages > 1)
-                          Positioned(
-                            right: 6,
-                            bottom: 6,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: Colors.black.withValues(alpha: 0.7),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                '+${note.totalImages - 1}',
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w700,
+                GestureDetector(
+                  onTap: () => _openFullScreenImages(context, note),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      height: 68,
+                      width: double.infinity,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          _buildThumbnail(note),
+                          if (note.totalImages > 1)
+                            Positioned(
+                              right: 6,
+                              bottom: 6,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.7),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  '+${note.totalImages - 1}',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -334,6 +338,17 @@ class _NoteGridCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  void _openFullScreenImages(BuildContext context, NoteModel n) {
+    final validLocal = n.localImagePaths
+        .where((p) => File(p).existsSync())
+        .map(GalleryImageItem.local)
+        .toList();
+    final items = validLocal.isNotEmpty
+        ? validLocal
+        : n.remoteImageUrls.map(GalleryImageItem.network).toList();
+    FullScreenImageViewer.show(context, images: items);
   }
 
   Widget _buildThumbnail(NoteModel n) {

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using SmartTodo.Api.Data;
@@ -390,6 +391,11 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
         if (!await db.Workspaces.AnyAsync(w => w.Id == id))
             return NotFound(new { message = "Workspace không tồn tại." });
 
+        var cleanedImages = (req.ImageUrls ?? [])
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Select(u => u.Trim())
+            .ToList();
+
         var note = new WorkspaceNote
         {
             WorkspaceId = id,
@@ -398,10 +404,37 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
             Content = (req.Content ?? string.Empty).Trim(),
             ColorHex = string.IsNullOrWhiteSpace(req.ColorHex) ? "#FEF3C7" : req.ColorHex,
             AuthorName = (req.AuthorName ?? string.Empty).Trim(),
+            ImageUrlsJson = JsonSerializer.Serialize(cleanedImages),
             UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
 
         db.WorkspaceNotes.Add(note);
+        await db.SaveChangesAsync();
+        return Ok(ToNoteDto(note));
+    }
+
+    [HttpPut("{id}/notes/{noteId}")]
+    public async Task<ActionResult<WorkspaceNoteDto>> UpdateNote(
+        string id,
+        string noteId,
+        [FromBody] CreateNoteRequest req)
+    {
+        var note = await db.WorkspaceNotes
+            .FirstOrDefaultAsync(n => n.Id == noteId && n.WorkspaceId == id);
+        if (note is null) return NotFound();
+
+        var cleanedImages = (req.ImageUrls ?? [])
+            .Where(u => !string.IsNullOrWhiteSpace(u))
+            .Select(u => u.Trim())
+            .ToList();
+
+        note.ScheduleDate = req.ScheduleDate ?? note.ScheduleDate;
+        note.Title = req.Title.Trim();
+        note.Content = (req.Content ?? string.Empty).Trim();
+        if (!string.IsNullOrWhiteSpace(req.ColorHex)) note.ColorHex = req.ColorHex;
+        note.ImageUrlsJson = JsonSerializer.Serialize(cleanedImages);
+        note.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
         await db.SaveChangesAsync();
         return Ok(ToNoteDto(note));
     }
@@ -450,5 +483,18 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
 
     private static WorkspaceNoteDto ToNoteDto(WorkspaceNote n) => new(
         n.Id, n.WorkspaceId, n.ScheduleDate, n.Title, n.Content,
-        n.ColorHex, n.AuthorName, n.UpdatedAt);
+        n.ColorHex, n.AuthorName, ParseImageUrls(n.ImageUrlsJson), n.UpdatedAt);
+
+    private static List<string> ParseImageUrls(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try
+        {
+            return JsonSerializer.Deserialize<List<string>>(json) ?? [];
+        }
+        catch
+        {
+            return [];
+        }
+    }
 }

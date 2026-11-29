@@ -162,6 +162,47 @@ class WorkspaceApiService {
     );
   }
 
+  Future<WorkspaceSchedule> updateSchedule({
+    required String workspaceId,
+    required String scheduleId,
+    required String title,
+    required int dayOfWeek,
+    String? scheduleDate,
+    bool isRecurring = false,
+    required String startTime,
+    required String endTime,
+    String location = '',
+    String note = '',
+    String colorHex = '#DBEAFE',
+    String createdByName = '',
+  }) async {
+    _ensureConfigured();
+    final res = await _client
+        .put(
+          Uri.parse(
+            ApiConstants.workspaceScheduleItemUrl(workspaceId, scheduleId),
+          ),
+          headers: _jsonHeaders,
+          body: jsonEncode({
+            'title': title,
+            'dayOfWeek': dayOfWeek,
+            'scheduleDate': scheduleDate,
+            'isRecurring': isRecurring,
+            'startTime': startTime,
+            'endTime': endTime,
+            'location': location,
+            'note': note,
+            'colorHex': colorHex,
+            'createdByName': createdByName,
+          }),
+        )
+        .timeout(_timeout);
+    _throwIfError(res, 'Cập nhật mục lớn thất bại');
+    return WorkspaceSchedule.fromJson(
+      jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
+    );
+  }
+
   Future<void> deleteSchedule({
     required String workspaceId,
     required String scheduleId,
@@ -208,6 +249,41 @@ class WorkspaceApiService {
     );
   }
 
+  Future<WorkspaceTask> updateTask({
+    required String workspaceId,
+    required String taskId,
+    String? scheduleId,
+    required String title,
+    String description = '',
+    int priority = 1,
+    required bool isCompleted,
+    int? dueDate,
+    String? assigneeUid,
+    String? assigneeName,
+  }) async {
+    _ensureConfigured();
+    final res = await _client
+        .put(
+          Uri.parse(ApiConstants.workspaceTaskItemUrl(workspaceId, taskId)),
+          headers: _jsonHeaders,
+          body: jsonEncode({
+            'scheduleId': scheduleId,
+            'title': title,
+            'description': description,
+            'priority': priority,
+            'isCompleted': isCompleted,
+            'dueDate': dueDate,
+            'assigneeUid': assigneeUid,
+            'assigneeName': assigneeName,
+          }),
+        )
+        .timeout(_timeout);
+    _throwIfError(res, 'Cập nhật công việc nhóm thất bại');
+    return WorkspaceTask.fromJson(
+      jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
+    );
+  }
+
   Future<WorkspaceTask> toggleTask({
     required String workspaceId,
     required String taskId,
@@ -244,6 +320,7 @@ class WorkspaceApiService {
     String content = '',
     String colorHex = '#FEF3C7',
     String authorName = '',
+    List<String> imageUrls = const [],
   }) async {
     _ensureConfigured();
     final res = await _client
@@ -256,10 +333,42 @@ class WorkspaceApiService {
             'content': content,
             'colorHex': colorHex,
             'authorName': authorName,
+            'imageUrls': imageUrls,
           }),
         )
         .timeout(_timeout);
     _throwIfError(res, 'Thêm ghi chú nhóm thất bại');
+    return WorkspaceNote.fromJson(
+      jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
+    );
+  }
+
+  Future<WorkspaceNote> updateNote({
+    required String workspaceId,
+    required String noteId,
+    String? scheduleDate,
+    required String title,
+    String content = '',
+    String colorHex = '#FEF3C7',
+    String authorName = '',
+    List<String> imageUrls = const [],
+  }) async {
+    _ensureConfigured();
+    final res = await _client
+        .put(
+          Uri.parse(ApiConstants.workspaceNoteItemUrl(workspaceId, noteId)),
+          headers: _jsonHeaders,
+          body: jsonEncode({
+            'scheduleDate': scheduleDate,
+            'title': title,
+            'content': content,
+            'colorHex': colorHex,
+            'authorName': authorName,
+            'imageUrls': imageUrls,
+          }),
+        )
+        .timeout(_timeout);
+    _throwIfError(res, 'Cập nhật ghi chú nhóm thất bại');
     return WorkspaceNote.fromJson(
       jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
     );

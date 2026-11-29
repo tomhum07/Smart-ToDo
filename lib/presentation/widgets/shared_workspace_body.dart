@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -10,6 +14,7 @@ import '../../data/models/workspace_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/schedule_provider.dart';
 import '../../providers/workspace_provider.dart';
+import 'full_screen_image_viewer.dart';
 import 'swipe_to_delete_tile.dart';
 import 'workspace_members_sheet.dart';
 
@@ -25,19 +30,56 @@ class SharedWorkspaceBody extends StatefulWidget {
     this.scrollController,
   });
 
-  static Future<void> showAddScheduleDialog(
+  static TimeOfDay _parseTimeOfDay(String hhmm, TimeOfDay fallback) {
+    final parts = hhmm.split(':');
+    if (parts.length < 2) return fallback;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null) return fallback;
+    return TimeOfDay(hour: h.clamp(0, 23), minute: m.clamp(0, 59));
+  }
+
+  static Future<void> showEditScheduleDialog(
     BuildContext context,
     WorkspaceOverview overview,
     DateTime selectedDate,
-  ) async {
-    final titleCtrl = TextEditingController();
-    final locationCtrl = TextEditingController();
-    final noteCtrl = TextEditingController();
-    var startTime = const TimeOfDay(hour: 7, minute: 30);
-    var endTime = const TimeOfDay(hour: 9, minute: 30);
-    var isRecurring = false;
+    WorkspaceSchedule schedule,
+  ) =>
+      showAddScheduleDialog(
+        context,
+        overview,
+        selectedDate,
+        existingSchedule: schedule,
+      );
+
+  static Future<void> showAddScheduleDialog(
+    BuildContext context,
+    WorkspaceOverview overview,
+    DateTime selectedDate, {
+    WorkspaceSchedule? existingSchedule,
+  }) async {
+    final isEditing = existingSchedule != null;
+    final titleCtrl =
+        TextEditingController(text: existingSchedule?.title ?? '');
+    final locationCtrl =
+        TextEditingController(text: existingSchedule?.location ?? '');
+    final noteCtrl = TextEditingController(text: existingSchedule?.note ?? '');
+    var startTime = existingSchedule != null
+        ? _parseTimeOfDay(
+            existingSchedule.startTime,
+            const TimeOfDay(hour: 7, minute: 30),
+          )
+        : const TimeOfDay(hour: 7, minute: 30);
+    var endTime = existingSchedule != null
+        ? _parseTimeOfDay(
+            existingSchedule.endTime,
+            const TimeOfDay(hour: 9, minute: 30),
+          )
+        : const TimeOfDay(hour: 9, minute: 30);
+    var isRecurring = existingSchedule?.isRecurring ?? false;
     var isSaving = false;
     String? errorText;
+    final messenger = ScaffoldMessenger.maybeOf(context);
 
     String fmt(TimeOfDay t) =>
         '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
@@ -62,7 +104,7 @@ class SharedWorkspaceBody extends StatefulWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Text(
-                      'Thêm Mục lớn chung',
+                      isEditing ? 'Sửa Mục lớn chung' : 'Thêm Mục lớn chung',
                       style: shadTheme.textTheme.h4,
                     ),
                     const SizedBox(height: 2),
@@ -74,7 +116,7 @@ class SharedWorkspaceBody extends StatefulWidget {
                     ShadInput(
                       controller: titleCtrl,
                       placeholder: const Text('VD: Họp tổng kết tuần'),
-                      autofocus: true,
+                      autofocus: !isEditing,
                     ),
                     const SizedBox(height: 10),
                     Row(
@@ -186,6 +228,35 @@ class SharedWorkspaceBody extends StatefulWidget {
                                       );
                                       return;
                                     }
+                                    if (isEditing) {
+                                      // Cập nhật lạc quan (0ms), đóng ngay cho mượt và đồng bộ nền
+                                      final wsProvider =
+                                          context.read<WorkspaceProvider>();
+                                      HapticFeedback.lightImpact();
+                                      Navigator.pop(ctx);
+                                      wsProvider
+                                          .updateSchedule(
+                                            workspaceId: overview.workspace.id,
+                                            existing: existingSchedule,
+                                            title: titleCtrl.text.trim(),
+                                            date: selectedDate,
+                                            isRecurring: isRecurring,
+                                            startTime: fmt(startTime),
+                                            endTime: fmt(endTime),
+                                            location: locationCtrl.text.trim(),
+                                            note: noteCtrl.text.trim(),
+                                          )
+                                          .catchError((Object e) {
+                                        messenger?.showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Lưu mục lớn thất bại: ${e.toString().replaceFirst('Exception: ', '')}',
+                                            ),
+                                          ),
+                                        );
+                                      });
+                                      return;
+                                    }
                                     setModalState(() {
                                       isSaving = true;
                                       errorText = null;
@@ -233,7 +304,11 @@ class SharedWorkspaceBody extends StatefulWidget {
                                       Text('Đang thêm...'),
                                     ],
                                   )
-                                : const Text('Thêm mục lớn'),
+                                : Text(
+                                    isEditing
+                                        ? 'Lưu thay đổi'
+                                        : 'Thêm mục lớn',
+                                  ),
                           ),
                         ),
                       ],
@@ -251,20 +326,48 @@ class SharedWorkspaceBody extends StatefulWidget {
     noteCtrl.dispose();
   }
 
+  static Future<void> showEditTaskDialog(
+    BuildContext context,
+    WorkspaceOverview overview,
+    WorkspaceTask task,
+  ) =>
+      showAddTaskDialog(
+        context,
+        overview,
+        scheduleId: task.scheduleId,
+        existingTask: task,
+      );
+
   static Future<void> showAddTaskDialog(
     BuildContext context,
     WorkspaceOverview overview, {
     String? scheduleId,
+    WorkspaceTask? existingTask,
   }) async {
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    var priority = 1;
-    DateTime? dueDate;
+    final isEditing = existingTask != null;
+    final titleCtrl = TextEditingController(text: existingTask?.title ?? '');
+    final descCtrl = TextEditingController(text: existingTask?.description ?? '');
+    var priority = existingTask?.priority ?? 1;
+    DateTime? dueDate = existingTask?.dueDate != null
+        ? DateTime.fromMillisecondsSinceEpoch(existingTask!.dueDate!)
+        : null;
     var remindBeforeMinutes = 10;
-    WorkspaceMember? selectedAssignee =
-        overview.members.isNotEmpty ? overview.members.first : null;
+    WorkspaceMember? selectedAssignee;
+    if (isEditing) {
+      if (existingTask.assigneeUid != null) {
+        for (final m in overview.members) {
+          if (m.userUid == existingTask.assigneeUid) {
+            selectedAssignee = m;
+            break;
+          }
+        }
+      }
+    } else if (overview.members.isNotEmpty) {
+      selectedAssignee = overview.members.first;
+    }
     var isSaving = false;
     String? errorText;
+    final messenger = ScaffoldMessenger.maybeOf(context);
 
     await showModalBottomSheet<void>(
       context: context,
@@ -322,12 +425,14 @@ class SharedWorkspaceBody extends StatefulWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Text(
-                        'Giao Công việc nhóm',
+                        isEditing ? 'Sửa Công việc nhóm' : 'Giao Công việc nhóm',
                         style: shadTheme.textTheme.h4,
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Phân công việc, đặt hạn chót & nhắc nhở cho thành viên.',
+                        isEditing
+                            ? 'Cập nhật nội dung, hạn chót & thành viên phụ trách.'
+                            : 'Phân công việc, đặt hạn chót & nhắc nhở cho thành viên.',
                         style: shadTheme.textTheme.muted,
                       ),
                       const SizedBox(height: 14),
@@ -335,7 +440,7 @@ class SharedWorkspaceBody extends StatefulWidget {
                         controller: titleCtrl,
                         placeholder:
                             const Text('VD: Chuẩn bị slide thuyết trình'),
-                        autofocus: true,
+                        autofocus: !isEditing,
                       ),
                       const SizedBox(height: 10),
                       ShadInput(
@@ -520,17 +625,17 @@ class SharedWorkspaceBody extends StatefulWidget {
                                         );
                                         return;
                                       }
-                                      setModalState(() {
-                                        isSaving = true;
-                                        errorText = null;
-                                      });
-                                      try {
-                                        await context
-                                            .read<WorkspaceProvider>()
-                                            .addTask(
+                                      if (isEditing) {
+                                        // Cập nhật lạc quan (0ms), đóng ngay cho mượt và đồng bộ nền
+                                        final wsProvider =
+                                            context.read<WorkspaceProvider>();
+                                        HapticFeedback.lightImpact();
+                                        Navigator.pop(ctx);
+                                        wsProvider
+                                            .updateTask(
                                               workspaceId:
                                                   overview.workspace.id,
-                                              scheduleId: scheduleId,
+                                              existing: existingTask,
                                               title: titleCtrl.text.trim(),
                                               description: descCtrl.text.trim(),
                                               priority: priority,
@@ -542,7 +647,414 @@ class SharedWorkspaceBody extends StatefulWidget {
                                                   selectedAssignee?.userUid,
                                               assigneeName:
                                                   selectedAssignee?.displayName,
-                                            );
+                                            )
+                                            .catchError((Object e) {
+                                          messenger?.showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Lưu công việc thất bại: ${e.toString().replaceFirst('Exception: ', '')}',
+                                              ),
+                                            ),
+                                          );
+                                        });
+                                        return;
+                                      }
+                                      setModalState(() {
+                                        isSaving = true;
+                                        errorText = null;
+                                      });
+                                      try {
+                                        final wsProvider =
+                                            context.read<WorkspaceProvider>();
+                                        await wsProvider.addTask(
+                                          workspaceId: overview.workspace.id,
+                                          scheduleId: scheduleId,
+                                          title: titleCtrl.text.trim(),
+                                          description: descCtrl.text.trim(),
+                                          priority: priority,
+                                          dueDate:
+                                              dueDate?.millisecondsSinceEpoch,
+                                          remindBeforeMinutes:
+                                              remindBeforeMinutes,
+                                          assigneeUid:
+                                              selectedAssignee?.userUid,
+                                          assigneeName:
+                                              selectedAssignee?.displayName,
+                                        );
+                                        HapticFeedback.lightImpact();
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                      } catch (e) {
+                                        if (ctx.mounted) {
+                                          setModalState(() {
+                                            isSaving = false;
+                                            errorText = e
+                                                .toString()
+                                                .replaceFirst(
+                                                  'Exception: ',
+                                                  '',
+                                                );
+                                          });
+                                        }
+                                      }
+                                    },
+                              child: isSaving
+                                  ? Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        const SizedBox(
+                                          width: 15,
+                                          height: 15,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Text(
+                                          isEditing
+                                              ? 'Đang lưu...'
+                                              : 'Đang giao việc...',
+                                        ),
+                                      ],
+                                    )
+                                  : Text(
+                                      isEditing ? 'Lưu thay đổi' : 'Giao việc',
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    titleCtrl.dispose();
+    descCtrl.dispose();
+  }
+
+  static Future<void> showEditNoteDialog(
+    BuildContext context,
+    WorkspaceOverview overview,
+    DateTime selectedDate,
+    WorkspaceNote note,
+  ) =>
+      showAddNoteDialog(
+        context,
+        overview,
+        selectedDate,
+        existingNote: note,
+      );
+
+  static Future<void> showAddNoteDialog(
+    BuildContext context,
+    WorkspaceOverview overview,
+    DateTime selectedDate, {
+    WorkspaceNote? existingNote,
+  }) async {
+    final isEditing = existingNote != null;
+    final titleCtrl = TextEditingController(text: existingNote?.title ?? '');
+    final contentCtrl =
+        TextEditingController(text: existingNote?.content ?? '');
+    final picker = ImagePicker();
+    final remoteImageUrls = List<String>.from(existingNote?.imageUrls ?? const []);
+    final localImagePaths = <String>[];
+    var isSaving = false;
+    String? errorText;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final shadTheme = ShadTheme.of(ctx);
+            final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+            final totalImages = remoteImageUrls.length + localImagePaths.length;
+
+            Future<void> pickImages() async {
+              final pickedFiles = await picker.pickMultiImage(
+                imageQuality: 80,
+                maxWidth: 1280,
+              );
+              if (pickedFiles.isEmpty) return;
+              setModalState(() {
+                for (final file in pickedFiles) {
+                  if (!localImagePaths.contains(file.path)) {
+                    localImagePaths.add(file.path);
+                  }
+                }
+              });
+            }
+
+            List<GalleryImageItem> allGalleryItems() => [
+                  ...remoteImageUrls.map(GalleryImageItem.network),
+                  ...localImagePaths.map(GalleryImageItem.local),
+                ];
+
+            return ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
+              ),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(18, 4, 18, 18 + bottomInset),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        isEditing
+                            ? 'Sửa Ghi chú chung'
+                            : 'Ghi chú chung theo ngày',
+                        style: shadTheme.textTheme.h4,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Ngày ${DateFormatter.formatDate(selectedDate)}',
+                        style: shadTheme.textTheme.muted,
+                      ),
+                      const SizedBox(height: 14),
+                      ShadInput(
+                        controller: titleCtrl,
+                        placeholder: const Text('Tiêu đề ghi chú nhóm'),
+                        autofocus: !isEditing,
+                      ),
+                      const SizedBox(height: 10),
+                      ShadInput(
+                        controller: contentCtrl,
+                        placeholder: const Text('Nội dung...'),
+                        maxLines: 3,
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Ảnh đính kèm ($totalImages)',
+                            style: shadTheme.textTheme.small.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          if (totalImages > 0)
+                            ShadButton.ghost(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              onPressed: isSaving
+                                  ? null
+                                  : () => setModalState(() {
+                                        remoteImageUrls.clear();
+                                        localImagePaths.clear();
+                                      }),
+                              child: const Text('Xóa tất cả'),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (totalImages > 0) ...[
+                        SizedBox(
+                          height: 100,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: totalImages,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 8),
+                            itemBuilder: (_, index) {
+                              final isRemote = index < remoteImageUrls.length;
+                              final imageWidget = isRemote
+                                  ? CachedNetworkImage(
+                                      imageUrl: remoteImageUrls[index],
+                                      fit: BoxFit.cover,
+                                    )
+                                  : Image.file(
+                                      File(
+                                        localImagePaths[
+                                            index - remoteImageUrls.length],
+                                      ),
+                                      fit: BoxFit.cover,
+                                    );
+                              return Stack(
+                                children: [
+                                  GestureDetector(
+                                    onTap: () => FullScreenImageViewer.show(
+                                      ctx,
+                                      images: allGalleryItems(),
+                                      initialIndex: index,
+                                    ),
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(10),
+                                      child: SizedBox(
+                                        width: 100,
+                                        height: 100,
+                                        child: imageWidget,
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    top: 4,
+                                    right: 4,
+                                    child: GestureDetector(
+                                      onTap: isSaving
+                                          ? null
+                                          : () => setModalState(() {
+                                                if (isRemote) {
+                                                  remoteImageUrls
+                                                      .removeAt(index);
+                                                } else {
+                                                  localImagePaths.removeAt(
+                                                    index -
+                                                        remoteImageUrls.length,
+                                                  );
+                                                }
+                                              }),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(4),
+                                        decoration: const BoxDecoration(
+                                          color: Colors.black54,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          LucideIcons.x,
+                                          color: Colors.white,
+                                          size: 13,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      ShadButton.outline(
+                        onPressed: isSaving ? null : pickImages,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(LucideIcons.imagePlus, size: 16),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                totalImages > 0
+                                    ? 'Thêm ảnh khác từ thư viện'
+                                    : 'Chọn ảnh từ thư viện (nhiều ảnh)',
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (errorText != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          errorText!,
+                          style: const TextStyle(
+                            color: Color(0xFFDC2626),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ShadButton.outline(
+                              onPressed:
+                                  isSaving ? null : () => Navigator.pop(ctx),
+                              child: const Text('Hủy'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: ShadButton(
+                              onPressed: isSaving
+                                  ? null
+                                  : () async {
+                                      if (titleCtrl.text.trim().isEmpty) {
+                                        setModalState(
+                                          () => errorText =
+                                              'Vui lòng nhập tiêu đề ghi chú.',
+                                        );
+                                        return;
+                                      }
+                                      if (isEditing &&
+                                          localImagePaths.isEmpty) {
+                                        // Không có ảnh mới cần upload -> cập nhật lạc quan 0ms và đóng ngay cho mượt
+                                        final wsProvider =
+                                            context.read<WorkspaceProvider>();
+                                        HapticFeedback.lightImpact();
+                                        Navigator.pop(ctx);
+                                        wsProvider
+                                            .updateNote(
+                                              workspaceId:
+                                                  overview.workspace.id,
+                                              existing: existingNote,
+                                              title: titleCtrl.text.trim(),
+                                              content: contentCtrl.text.trim(),
+                                              keptImageUrls:
+                                                  List<String>.from(
+                                                remoteImageUrls,
+                                              ),
+                                            )
+                                            .catchError((Object e) {
+                                          messenger?.showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Lưu ghi chú thất bại: ${e.toString().replaceFirst('Exception: ', '')}',
+                                              ),
+                                            ),
+                                          );
+                                        });
+                                        return;
+                                      }
+                                      setModalState(() {
+                                        isSaving = true;
+                                        errorText = null;
+                                      });
+                                      try {
+                                        final wsProvider =
+                                            context.read<WorkspaceProvider>();
+                                        if (isEditing) {
+                                          await wsProvider.updateNote(
+                                            workspaceId: overview.workspace.id,
+                                            existing: existingNote,
+                                            title: titleCtrl.text.trim(),
+                                            content: contentCtrl.text.trim(),
+                                            keptImageUrls: List<String>.from(
+                                              remoteImageUrls,
+                                            ),
+                                            newLocalImagePaths:
+                                                List<String>.from(
+                                              localImagePaths,
+                                            ),
+                                          );
+                                        } else {
+                                          final auth =
+                                              context.read<AuthProvider>();
+                                          await wsProvider.addNote(
+                                            workspaceId: overview.workspace.id,
+                                            date: selectedDate,
+                                            title: titleCtrl.text.trim(),
+                                            content: contentCtrl.text.trim(),
+                                            authorName: auth.displayName,
+                                            localImagePaths: List<String>.from(
+                                              localImagePaths,
+                                            ),
+                                          );
+                                        }
                                         HapticFeedback.lightImpact();
                                         if (ctx.mounted) Navigator.pop(ctx);
                                       } catch (e) {
@@ -571,161 +1083,20 @@ class SharedWorkspaceBody extends StatefulWidget {
                                           ),
                                         ),
                                         SizedBox(width: 8),
-                                        Text('Đang giao việc...'),
+                                        Text('Đang lưu...'),
                                       ],
                                     )
-                                  : const Text('Giao việc'),
+                                  : Text(
+                                      isEditing
+                                          ? 'Lưu thay đổi'
+                                          : 'Lưu ghi chú',
+                                    ),
                             ),
                           ),
                         ],
                       ),
                     ],
                   ),
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-    titleCtrl.dispose();
-    descCtrl.dispose();
-  }
-
-  static Future<void> showAddNoteDialog(
-    BuildContext context,
-    WorkspaceOverview overview,
-    DateTime selectedDate,
-  ) async {
-    final titleCtrl = TextEditingController();
-    final contentCtrl = TextEditingController();
-    var isSaving = false;
-    String? errorText;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      constraints: const BoxConstraints(maxWidth: 560),
-      builder: (sheetCtx) {
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            final shadTheme = ShadTheme.of(ctx);
-            final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
-
-            return Padding(
-              padding: EdgeInsets.fromLTRB(18, 4, 18, 18 + bottomInset),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Ghi chú chung theo ngày',
-                      style: shadTheme.textTheme.h4,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Ngày ${DateFormatter.formatDate(selectedDate)}',
-                      style: shadTheme.textTheme.muted,
-                    ),
-                    const SizedBox(height: 14),
-                    ShadInput(
-                      controller: titleCtrl,
-                      placeholder: const Text('Tiêu đề ghi chú nhóm'),
-                      autofocus: true,
-                    ),
-                    const SizedBox(height: 10),
-                    ShadInput(
-                      controller: contentCtrl,
-                      placeholder: const Text('Nội dung...'),
-                      maxLines: 3,
-                    ),
-                    if (errorText != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        errorText!,
-                        style: const TextStyle(
-                          color: Color(0xFFDC2626),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ShadButton.outline(
-                            onPressed:
-                                isSaving ? null : () => Navigator.pop(ctx),
-                            child: const Text('Hủy'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: ShadButton(
-                            onPressed: isSaving
-                                ? null
-                                : () async {
-                                    if (titleCtrl.text.trim().isEmpty) {
-                                      setModalState(
-                                        () => errorText =
-                                            'Vui lòng nhập tiêu đề ghi chú.',
-                                      );
-                                      return;
-                                    }
-                                    setModalState(() {
-                                      isSaving = true;
-                                      errorText = null;
-                                    });
-                                    try {
-                                      final auth = context.read<AuthProvider>();
-                                      await context
-                                          .read<WorkspaceProvider>()
-                                          .addNote(
-                                            workspaceId: overview.workspace.id,
-                                            date: selectedDate,
-                                            title: titleCtrl.text.trim(),
-                                            content: contentCtrl.text.trim(),
-                                            authorName: auth.displayName,
-                                          );
-                                      HapticFeedback.lightImpact();
-                                      if (ctx.mounted) Navigator.pop(ctx);
-                                    } catch (e) {
-                                      if (ctx.mounted) {
-                                        setModalState(() {
-                                          isSaving = false;
-                                          errorText = e
-                                              .toString()
-                                              .replaceFirst('Exception: ', '');
-                                        });
-                                      }
-                                    }
-                                  },
-                            child: isSaving
-                                ? const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      SizedBox(
-                                        width: 15,
-                                        height: 15,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      ),
-                                      SizedBox(width: 8),
-                                      Text('Đang lưu...'),
-                                    ],
-                                  )
-                                : const Text('Lưu ghi chú'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
                 ),
               ),
             );
@@ -797,6 +1168,18 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
         widget.selectedDate,
       );
 
+  Future<void> _showEditScheduleDialog(
+    BuildContext context,
+    WorkspaceOverview overview,
+    WorkspaceSchedule schedule,
+  ) =>
+      SharedWorkspaceBody.showEditScheduleDialog(
+        context,
+        overview,
+        widget.selectedDate,
+        schedule,
+      );
+
   Future<void> _showAddTaskDialog(
     BuildContext context,
     WorkspaceOverview overview, {
@@ -808,6 +1191,13 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
         scheduleId: scheduleId,
       );
 
+  Future<void> _showEditTaskDialog(
+    BuildContext context,
+    WorkspaceOverview overview,
+    WorkspaceTask task,
+  ) =>
+      SharedWorkspaceBody.showEditTaskDialog(context, overview, task);
+
   Future<void> _showAddNoteDialog(
     BuildContext context,
     WorkspaceOverview overview,
@@ -816,6 +1206,18 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
         context,
         overview,
         widget.selectedDate,
+      );
+
+  Future<void> _showEditNoteDialog(
+    BuildContext context,
+    WorkspaceOverview overview,
+    WorkspaceNote note,
+  ) =>
+      SharedWorkspaceBody.showEditNoteDialog(
+        context,
+        overview,
+        widget.selectedDate,
+        note,
       );
 
   Future<void> _confirmDeleteSchedule(
@@ -1145,11 +1547,13 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                 padding: const EdgeInsets.only(bottom: 10),
                 child: SwipeToDeleteTile(
                   key: ValueKey('swipe_ws_sched_${s.id}'),
+                  onEdit: () => _showEditScheduleDialog(context, overview, s),
                   onDelete: () => _confirmDeleteSchedule(
                     overview.workspace.id,
                     s,
                   ),
                   child: ShadCard(
+                    width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1187,7 +1591,7 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                           const Divider(height: 16),
                           ...childTasks.map((t) => _buildTaskRow(
                                 context,
-                                overview.workspace.id,
+                                overview,
                                 t,
                                 wsProvider,
                                 shadTheme,
@@ -1236,7 +1640,7 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                 children: standaloneTasks
                     .map((t) => _buildTaskRow(
                           context,
-                          overview.workspace.id,
+                          overview,
                           t,
                           wsProvider,
                           shadTheme,
@@ -1281,14 +1685,16 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                 padding: const EdgeInsets.only(bottom: 8),
                 child: SwipeToDeleteTile(
                   key: ValueKey('swipe_ws_note_${n.id}'),
+                  onEdit: () => _showEditNoteDialog(context, overview, n),
                   onDelete: () => _confirmDeleteNote(
                     overview.workspace.id,
                     n,
                   ),
                   child: ShadCard(
+                    width: double.infinity,
                     padding: const EdgeInsets.all(12),
                     child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         Text(
                           n.title,
@@ -1300,8 +1706,62 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                           const SizedBox(height: 4),
                           Text(n.content, style: shadTheme.textTheme.muted),
                         ],
+                        if (n.imageUrls.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 92,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: n.imageUrls.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (context, idx) {
+                                final url = n.imageUrls[idx];
+                                return GestureDetector(
+                                  onTap: () => FullScreenImageViewer.show(
+                                    context,
+                                    images: n.imageUrls
+                                        .map(GalleryImageItem.network)
+                                        .toList(),
+                                    initialIndex: idx,
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: SizedBox(
+                                      width: 92,
+                                      height: 92,
+                                      child: CachedNetworkImage(
+                                        imageUrl: url,
+                                        fit: BoxFit.cover,
+                                        placeholder: (_, _) => Container(
+                                          color: shadTheme.colorScheme.muted,
+                                          alignment: Alignment.center,
+                                          child: const SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                            ),
+                                          ),
+                                        ),
+                                        errorWidget: (_, _, _) => Container(
+                                          color: shadTheme.colorScheme.muted,
+                                          alignment: Alignment.center,
+                                          child: const Icon(
+                                            LucideIcons.imageOff,
+                                            size: 20,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                         if (n.authorName.isNotEmpty) ...[
-                          const SizedBox(height: 4),
+                          const SizedBox(height: 6),
                           Text(
                             'Bởi ${n.authorName}',
                             style: shadTheme.textTheme.muted
@@ -1321,11 +1781,12 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
 
   Widget _buildTaskRow(
     BuildContext context,
-    String workspaceId,
+    WorkspaceOverview overview,
     WorkspaceTask task,
     WorkspaceProvider wsProvider,
     ShadThemeData shadTheme,
   ) {
+    final workspaceId = overview.workspace.id;
     final isDone = task.isCompleted;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final isOverdue = !isDone && task.dueDate != null && task.dueDate! < nowMs;
@@ -1347,6 +1808,7 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
         actionWidth: 74,
         showIcon: false,
         borderRadius: const BorderRadius.all(Radius.circular(8)),
+        onEdit: () => _showEditTaskDialog(context, overview, task),
         onDelete: () => _confirmDeleteTask(workspaceId, task),
         child: ColoredBox(
           color: shadTheme.colorScheme.card,
@@ -1383,6 +1845,17 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                                   isDone ? TextDecoration.lineThrough : null,
                             ),
                           ),
+                          if (task.description.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              task.description,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: shadTheme.textTheme.muted.copyWith(
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 3),
                           Wrap(
                             spacing: 6,

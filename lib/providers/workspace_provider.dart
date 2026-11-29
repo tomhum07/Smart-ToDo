@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_database/firebase_database.dart';
@@ -9,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/api_constants.dart';
 import '../data/models/schedule_model.dart';
 import '../data/models/workspace_models.dart';
+import '../data/remote/supabase_storage_service.dart';
 import '../data/remote/workspace_api_service.dart';
 import '../data/services/notification_service.dart';
 import 'schedule_provider.dart';
@@ -18,6 +20,7 @@ import 'schedule_provider.dart';
 class WorkspaceProvider extends ChangeNotifier {
   final WorkspaceApiService _api;
   final NotificationService _notifications;
+  final SupabaseStorageService _storage;
 
   List<WorkspaceSummary> _workspaces = [];
   final Map<String, WorkspaceOverview> _overviewCache = {};
@@ -43,8 +46,10 @@ class WorkspaceProvider extends ChangeNotifier {
   WorkspaceProvider({
     WorkspaceApiService? api,
     NotificationService? notifications,
+    SupabaseStorageService? storage,
   })  : _api = api ?? WorkspaceApiService(),
-        _notifications = notifications ?? NotificationService.instance;
+        _notifications = notifications ?? NotificationService.instance,
+        _storage = storage ?? SupabaseStorageService();
 
   List<WorkspaceSummary> get workspaces => List.unmodifiable(_workspaces);
   Map<String, WorkspaceOverview> get overviewCache =>
@@ -436,7 +441,7 @@ class WorkspaceProvider extends ChangeNotifier {
     }
     buf.write('|n:${o.notes.length}');
     for (final n in o.notes) {
-      buf.write(',${n.id}:${n.updatedAt}');
+      buf.write(',${n.id}:${n.updatedAt}:${n.imageUrls.length}');
     }
     return buf.toString();
   }
@@ -656,6 +661,84 @@ class WorkspaceProvider extends ChangeNotifier {
     _broadcastWorkspacePulseInBackground(workspaceId);
   }
 
+  Future<void> updateSchedule({
+    required String workspaceId,
+    required WorkspaceSchedule existing,
+    required String title,
+    required DateTime date,
+    bool isRecurring = false,
+    required String startTime,
+    required String endTime,
+    String location = '',
+    String note = '',
+    String? colorHex,
+  }) async {
+    final previous = _overviewCache[workspaceId];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final isoDate = ScheduleModel.formatIsoDate(date);
+    final optimistic = existing.copyWith(
+      title: title,
+      dayOfWeek: date.weekday,
+      scheduleDate: isoDate,
+      isRecurring: isRecurring,
+      startTime: startTime,
+      endTime: endTime,
+      location: location,
+      note: note,
+      colorHex: colorHex ?? existing.colorHex,
+      updatedAt: now,
+    );
+
+    _updateCachedOverview(workspaceId, (cur) {
+      final list = cur.schedules
+          .map((s) => s.id == existing.id ? optimistic : s)
+          .toList()
+        ..sort((a, b) {
+          final d = a.dayOfWeek.compareTo(b.dayOfWeek);
+          return d != 0 ? d : a.startTime.compareTo(b.startTime);
+        });
+      return cur.copyWith(schedules: list);
+    });
+
+    try {
+      final updated = await _api.updateSchedule(
+        workspaceId: workspaceId,
+        scheduleId: existing.id,
+        title: title,
+        dayOfWeek: date.weekday,
+        scheduleDate: isoDate,
+        isRecurring: isRecurring,
+        startTime: startTime,
+        endTime: endTime,
+        location: location,
+        note: note,
+        colorHex: colorHex ?? existing.colorHex,
+        createdByName: existing.createdByName,
+      );
+      _updateCachedOverview(workspaceId, (cur) {
+        final list = cur.schedules
+            .map((s) => s.id == existing.id ? updated : s)
+            .toList()
+          ..sort((a, b) {
+            final d = a.dayOfWeek.compareTo(b.dayOfWeek);
+            return d != 0 ? d : a.startTime.compareTo(b.startTime);
+          });
+        return cur.copyWith(schedules: list);
+      });
+      _broadcastWorkspacePulseInBackground(workspaceId);
+    } catch (e) {
+      if (previous != null) {
+        _overviewCache[workspaceId] = previous;
+        _overviewSignatures[workspaceId] = _computeSignature(previous);
+        if (_activeOverview?.workspace.id == workspaceId) {
+          _activeOverview = previous;
+        }
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
   Future<void> deleteSchedule({
     required String workspaceId,
     required String scheduleId,
@@ -730,6 +813,90 @@ class WorkspaceProvider extends ChangeNotifier {
       return cur.copyWith(tasks: list);
     });
     _broadcastWorkspacePulseInBackground(workspaceId);
+  }
+
+  Future<void> updateTask({
+    required String workspaceId,
+    required WorkspaceTask existing,
+    required String title,
+    String description = '',
+    int priority = 1,
+    int? dueDate,
+    int remindBeforeMinutes = 10,
+    String? assigneeUid,
+    String? assigneeName,
+  }) async {
+    final previous = _overviewCache[workspaceId];
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final optimistic = existing.copyWith(
+      title: title,
+      description: description,
+      priority: priority,
+      dueDate: dueDate,
+      clearDueDate: dueDate == null,
+      assigneeUid: assigneeUid,
+      assigneeName: assigneeName,
+      clearAssignee: assigneeUid == null,
+      updatedAt: now,
+    );
+
+    _updateCachedOverview(workspaceId, (cur) {
+      final list = cur.tasks
+          .map((t) => t.id == existing.id ? optimistic : t)
+          .toList()
+        ..sort(_compareWorkspaceTasks);
+      return cur.copyWith(tasks: list);
+    });
+
+    if (dueDate != null && !optimistic.isCompleted) {
+      _taskRemindMinutes[existing.id] = remindBeforeMinutes;
+      _scheduledTaskSignatures[existing.id] =
+          '$dueDate|$title|$remindBeforeMinutes';
+      final wsName = _activeOverview?.workspace.name ?? 'Nhóm';
+      unawaited(
+        _notifications.scheduleWorkspaceTaskReminder(
+          optimistic,
+          workspaceName: wsName,
+          remindBeforeMinutes: remindBeforeMinutes,
+        ),
+      );
+    } else {
+      _scheduledTaskSignatures.remove(existing.id);
+      unawaited(_notifications.cancelWorkspaceTaskReminder(existing.id));
+    }
+
+    try {
+      final updated = await _api.updateTask(
+        workspaceId: workspaceId,
+        taskId: existing.id,
+        scheduleId: existing.scheduleId,
+        title: title,
+        description: description,
+        priority: priority,
+        isCompleted: existing.isCompleted,
+        dueDate: dueDate,
+        assigneeUid: assigneeUid,
+        assigneeName: assigneeName,
+      );
+      _updateCachedOverview(workspaceId, (cur) {
+        final list = cur.tasks
+            .map((t) => t.id == existing.id ? updated : t)
+            .toList()
+          ..sort(_compareWorkspaceTasks);
+        return cur.copyWith(tasks: list);
+      });
+      _broadcastWorkspacePulseInBackground(workspaceId);
+    } catch (e) {
+      if (previous != null) {
+        _overviewCache[workspaceId] = previous;
+        _overviewSignatures[workspaceId] = _computeSignature(previous);
+        if (_activeOverview?.workspace.id == workspaceId) {
+          _activeOverview = previous;
+        }
+        notifyListeners();
+      }
+      rethrow;
+    }
   }
 
   Future<void> toggleTask({
@@ -836,7 +1003,28 @@ class WorkspaceProvider extends ChangeNotifier {
     String content = '',
     String colorHex = '#FEF3C7',
     required String authorName,
+    List<String> localImagePaths = const [],
   }) async {
+    final uploadedUrls = <String>[];
+    if (localImagePaths.isNotEmpty) {
+      if (!ApiConstants.isSupabaseConfigured) {
+        throw Exception(
+          'Chưa cấu hình Supabase Storage để tải ảnh lên ghi chú nhóm.',
+        );
+      }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (var i = 0; i < localImagePaths.length; i++) {
+        final file = File(localImagePaths[i]);
+        if (!await file.exists()) continue;
+        final url = await _storage.uploadNoteImage(
+          imageFile: file,
+          userId: 'ws_$workspaceId',
+          noteId: 'note_${now}_$i',
+        );
+        uploadedUrls.add(url);
+      }
+    }
+
     final created = await _api.createNote(
       workspaceId: workspaceId,
       scheduleDate: ScheduleModel.formatIsoDate(date),
@@ -844,12 +1032,93 @@ class WorkspaceProvider extends ChangeNotifier {
       content: content,
       colorHex: colorHex,
       authorName: authorName,
+      imageUrls: uploadedUrls,
     );
     _updateCachedOverview(
       workspaceId,
       (cur) => cur.copyWith(notes: [created, ...cur.notes]),
     );
     _broadcastWorkspacePulseInBackground(workspaceId);
+  }
+
+  Future<void> updateNote({
+    required String workspaceId,
+    required WorkspaceNote existing,
+    required String title,
+    String content = '',
+    List<String> keptImageUrls = const [],
+    List<String> newLocalImagePaths = const [],
+  }) async {
+    final previous = _overviewCache[workspaceId];
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    // Nếu không có ảnh mới cần upload -> cập nhật lạc quan ngay lập tức (0ms)
+    if (newLocalImagePaths.isEmpty) {
+      final optimistic = existing.copyWith(
+        title: title,
+        content: content,
+        imageUrls: List<String>.from(keptImageUrls),
+        updatedAt: now,
+      );
+      _updateCachedOverview(
+        workspaceId,
+        (cur) => cur.copyWith(
+          notes: cur.notes
+              .map((n) => n.id == existing.id ? optimistic : n)
+              .toList(),
+        ),
+      );
+    }
+
+    try {
+      final finalImageUrls = List<String>.from(keptImageUrls);
+      if (newLocalImagePaths.isNotEmpty) {
+        if (!ApiConstants.isSupabaseConfigured) {
+          throw Exception(
+            'Chưa cấu hình Supabase Storage để tải ảnh lên ghi chú nhóm.',
+          );
+        }
+        for (var i = 0; i < newLocalImagePaths.length; i++) {
+          final file = File(newLocalImagePaths[i]);
+          if (!await file.exists()) continue;
+          final url = await _storage.uploadNoteImage(
+            imageFile: file,
+            userId: 'ws_$workspaceId',
+            noteId: 'note_${now}_$i',
+          );
+          finalImageUrls.add(url);
+        }
+      }
+
+      final updated = await _api.updateNote(
+        workspaceId: workspaceId,
+        noteId: existing.id,
+        scheduleDate: existing.scheduleDate,
+        title: title,
+        content: content,
+        colorHex: existing.colorHex,
+        authorName: existing.authorName,
+        imageUrls: finalImageUrls,
+      );
+      _updateCachedOverview(
+        workspaceId,
+        (cur) => cur.copyWith(
+          notes:
+              cur.notes.map((n) => n.id == existing.id ? updated : n).toList(),
+        ),
+      );
+      _broadcastWorkspacePulseInBackground(workspaceId);
+    } catch (e) {
+      if (previous != null) {
+        _overviewCache[workspaceId] = previous;
+        _overviewSignatures[workspaceId] = _computeSignature(previous);
+        if (_activeOverview?.workspace.id == workspaceId) {
+          _activeOverview = previous;
+        }
+        notifyListeners();
+      }
+      rethrow;
+    }
   }
 
   Future<void> deleteNote({

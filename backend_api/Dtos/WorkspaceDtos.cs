@@ -44,7 +44,8 @@ public record CreateNoteRequest(
     string Title,
     string? Content,
     string? ColorHex,
-    string? AuthorName
+    string? AuthorName,
+    List<string>? ImageUrls = null
 );
 
 public record WorkspaceSummaryDto(
@@ -105,6 +106,7 @@ public record WorkspaceNoteDto(
     string Content,
     string ColorHex,
     string AuthorName,
+    List<string> ImageUrls,
     long UpdatedAt
 );
 

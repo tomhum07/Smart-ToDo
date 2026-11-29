@@ -172,5 +172,7 @@ public class WorkspaceNote
     [MaxLength(120)]
     public string AuthorName { get; set; } = string.Empty;
 
+    public string ImageUrlsJson { get; set; } = "[]";
+
     public long UpdatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 }

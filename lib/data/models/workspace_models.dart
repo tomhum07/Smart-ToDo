@@ -115,6 +115,35 @@ class WorkspaceSchedule {
     return dayOfWeek == date.weekday;
   }
 
+  WorkspaceSchedule copyWith({
+    String? title,
+    int? dayOfWeek,
+    String? scheduleDate,
+    bool? isRecurring,
+    String? startTime,
+    String? endTime,
+    String? location,
+    String? note,
+    String? colorHex,
+    int? updatedAt,
+  }) {
+    return WorkspaceSchedule(
+      id: id,
+      workspaceId: workspaceId,
+      title: title ?? this.title,
+      dayOfWeek: dayOfWeek ?? this.dayOfWeek,
+      scheduleDate: scheduleDate ?? this.scheduleDate,
+      isRecurring: isRecurring ?? this.isRecurring,
+      startTime: startTime ?? this.startTime,
+      endTime: endTime ?? this.endTime,
+      location: location ?? this.location,
+      note: note ?? this.note,
+      colorHex: colorHex ?? this.colorHex,
+      createdByName: createdByName,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
   factory WorkspaceSchedule.fromJson(Map<String, dynamic> json) {
     return WorkspaceSchedule(
       id: (json['id'] as String?) ?? '',
@@ -162,20 +191,30 @@ class WorkspaceTask {
   });
 
   WorkspaceTask copyWith({
+    String? scheduleId,
+    bool clearScheduleId = false,
+    String? title,
+    String? description,
+    int? priority,
     bool? isCompleted,
+    int? dueDate,
+    bool clearDueDate = false,
+    String? assigneeUid,
+    String? assigneeName,
+    bool clearAssignee = false,
     int? updatedAt,
   }) {
     return WorkspaceTask(
       id: id,
       workspaceId: workspaceId,
-      scheduleId: scheduleId,
-      title: title,
-      description: description,
-      priority: priority,
+      scheduleId: clearScheduleId ? null : (scheduleId ?? this.scheduleId),
+      title: title ?? this.title,
+      description: description ?? this.description,
+      priority: priority ?? this.priority,
       isCompleted: isCompleted ?? this.isCompleted,
-      dueDate: dueDate,
-      assigneeUid: assigneeUid,
-      assigneeName: assigneeName,
+      dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
+      assigneeUid: clearAssignee ? null : (assigneeUid ?? this.assigneeUid),
+      assigneeName: clearAssignee ? null : (assigneeName ?? this.assigneeName),
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -205,6 +244,7 @@ class WorkspaceNote {
   final String content;
   final String colorHex;
   final String authorName;
+  final List<String> imageUrls;
   final int updatedAt;
 
   const WorkspaceNote({
@@ -215,10 +255,39 @@ class WorkspaceNote {
     this.content = '',
     this.colorHex = '#FEF3C7',
     this.authorName = '',
+    this.imageUrls = const [],
     required this.updatedAt,
   });
 
+  WorkspaceNote copyWith({
+    String? title,
+    String? content,
+    String? colorHex,
+    List<String>? imageUrls,
+    int? updatedAt,
+  }) {
+    return WorkspaceNote(
+      id: id,
+      workspaceId: workspaceId,
+      scheduleDate: scheduleDate,
+      title: title ?? this.title,
+      content: content ?? this.content,
+      colorHex: colorHex ?? this.colorHex,
+      authorName: authorName,
+      imageUrls: imageUrls ?? this.imageUrls,
+      updatedAt: updatedAt ?? this.updatedAt,
+    );
+  }
+
   factory WorkspaceNote.fromJson(Map<String, dynamic> json) {
+    final rawImages = json['imageUrls'];
+    final parsedImages = rawImages is List
+        ? rawImages
+            .map((e) => e.toString().trim())
+            .where((e) => e.isNotEmpty)
+            .toList()
+        : const <String>[];
+
     return WorkspaceNote(
       id: (json['id'] as String?) ?? '',
       workspaceId: (json['workspaceId'] as String?) ?? '',
@@ -227,6 +296,7 @@ class WorkspaceNote {
       content: (json['content'] as String?) ?? '',
       colorHex: (json['colorHex'] as String?) ?? '#FEF3C7',
       authorName: (json['authorName'] as String?) ?? '',
+      imageUrls: parsedImages,
       updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
     );
   }
