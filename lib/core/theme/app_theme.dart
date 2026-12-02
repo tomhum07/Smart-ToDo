@@ -33,32 +33,59 @@ class AppTheme {
     Brightness brightness,
   ) {
     final isDark = brightness == Brightness.dark;
+    final ShadColorScheme base;
     switch (palette) {
       case AppColorPalette.zinc:
-        return isDark
+        base = isDark
             ? const ShadZincColorScheme.dark()
             : const ShadZincColorScheme.light();
       case AppColorPalette.blue:
-        return isDark
+        base = isDark
             ? const ShadBlueColorScheme.dark()
             : const ShadBlueColorScheme.light();
       case AppColorPalette.green:
-        return isDark
+        base = isDark
             ? const ShadGreenColorScheme.dark()
             : const ShadGreenColorScheme.light();
       case AppColorPalette.rose:
-        return isDark
+        base = isDark
             ? const ShadRoseColorScheme.dark()
             : const ShadRoseColorScheme.light();
       case AppColorPalette.orange:
-        return isDark
+        base = isDark
             ? const ShadOrangeColorScheme.dark()
             : const ShadOrangeColorScheme.light();
       case AppColorPalette.violet:
-        return isDark
+        base = isDark
             ? const ShadVioletColorScheme.dark()
             : const ShadVioletColorScheme.light();
     }
+
+    if (!isDark) return base;
+
+    // Nền đen tuyệt đối #000000 tối ưu cho màn hình AMOLED
+    return ShadColorScheme(
+      background: const Color(0xFF000000),
+      foreground: base.foreground,
+      card: const Color(0xFF0D0D0F),
+      cardForeground: base.cardForeground,
+      popover: const Color(0xFF0D0D0F),
+      popoverForeground: base.popoverForeground,
+      primary: base.primary,
+      primaryForeground: base.primaryForeground,
+      secondary: const Color(0xFF16161A),
+      secondaryForeground: base.secondaryForeground,
+      muted: const Color(0xFF16161A),
+      mutedForeground: base.mutedForeground,
+      accent: const Color(0xFF1A1A1F),
+      accentForeground: base.accentForeground,
+      destructive: base.destructive,
+      destructiveForeground: base.destructiveForeground,
+      border: const Color(0xFF222227),
+      input: const Color(0xFF222227),
+      ring: base.ring,
+      selection: base.selection,
+    );
   }
 
   static ShadThemeData shadTheme(
@@ -118,9 +145,17 @@ class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
       ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: isDark ? const Color(0xFF0A0A0C) : colors.background,
+        surfaceTintColor: Colors.transparent,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: isDark ? const Color(0xFF0D0D0F) : colors.card,
+        surfaceTintColor: Colors.transparent,
+      ),
       navigationBarTheme: NavigationBarThemeData(
         height: 70,
-        backgroundColor: colors.card,
+        backgroundColor: isDark ? const Color(0xFF000000) : colors.card,
         surfaceTintColor: Colors.transparent,
         indicatorColor: indicatorTint,
         iconTheme: WidgetStateProperty.resolveWith((states) {

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../core/constants/app_colors.dart';
 import '../data/local/database_helper.dart';
 import '../data/models/task_model.dart';
 import '../data/remote/firebase_sync_service.dart';
@@ -68,8 +69,14 @@ class TaskProvider extends ChangeNotifier {
         final matchDesc = task.description.toLowerCase().contains(query);
         if (!matchTitle && !matchDesc) return false;
       }
-      if (_selectedCategory != 'Tất cả' && task.category != _selectedCategory) {
-        return false;
+      if (_selectedCategory != 'Tất cả') {
+        if (_selectedCategory == 'Khác') {
+          final isStandard = AppColors.defaultCategories.contains(task.category) &&
+              task.category != 'Khác';
+          if (isStandard) return false;
+        } else if (task.category != _selectedCategory) {
+          return false;
+        }
       }
       if (_selectedPriority != null && task.priority != _selectedPriority) {
         return false;
