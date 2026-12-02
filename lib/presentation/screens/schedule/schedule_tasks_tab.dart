@@ -846,7 +846,7 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
                           key: const ValueKey('personal_list'),
                           controller: _personalScrollController,
                           physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 112),
                           children: [
                             Text(
                               '${DateFormatter.dayOfWeekLabel(scheduleProvider.selectedDayOfWeek)}, ${DateFormatter.formatDate(selectedDate)} (${daySchedules.length} mục lớn)',
@@ -1035,9 +1035,10 @@ class _ScheduleParentCard extends StatelessWidget {
           key: ValueKey('swipe_schedule_${schedule.id}'),
           onDelete: onDeleteSchedule,
           child: ShadCard(
-          padding: EdgeInsets.zero,
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(11),
+            radius: BorderRadius.circular(12),
+            padding: EdgeInsets.zero,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(11),
             child: DecoratedBox(
               decoration: BoxDecoration(
                 border: Border(
@@ -1071,15 +1072,6 @@ class _ScheduleParentCard extends StatelessWidget {
                               ),
                               const Spacer(),
                               IconButton(
-                                tooltip: 'Thêm việc nhỏ',
-                                visualDensity: VisualDensity.compact,
-                                onPressed: onAddSubtask,
-                                icon: const Icon(LucideIcons.plus, size: 17),
-                              ),
-                              IconButton(
-                                tooltip: isExpanded
-                                    ? 'Thu gọn việc nhỏ'
-                                    : 'Mở rộng việc nhỏ',
                                 visualDensity: VisualDensity.compact,
                                 onPressed: onToggleExpand,
                                 icon: Icon(
@@ -1121,76 +1113,99 @@ class _ScheduleParentCard extends StatelessWidget {
                     const Divider(height: 1),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(8, 6, 12, 10),
-                      child: childTasks.isEmpty
-                          ? Padding(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (childTasks.isEmpty)
+                            Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 6,
-                                vertical: 6,
+                                vertical: 4,
                               ),
                               child: Text(
-                                'Chưa có việc nhỏ nào. Bấm "+" để thêm.',
+                                'Chưa có việc nhỏ nào trong mục này.',
                                 style: shadTheme.textTheme.muted,
                               ),
                             )
-                          : Column(
-                              children: childTasks.map((task) {
-                                final isDone = task.isCompleted;
-                                return SwipeToDeleteTile(
-                                  key: ValueKey('swipe_child_${task.id}'),
-                                  actionWidth: 72,
-                                  showIcon: false,
-                                  borderRadius: const BorderRadius.all(
-                                    Radius.circular(8),
-                                  ),
-                                  onDelete: () => onDeleteTask(task),
-                                  child: ColoredBox(
-                                    color: shadTheme.colorScheme.card,
-                                    child: AnimatedOpacity(
-                                      duration: const Duration(milliseconds: 180),
-                                      opacity: isDone ? 0.48 : 1.0,
-                                      child: Row(
-                                        children: [
-                                          Checkbox(
-                                            visualDensity: VisualDensity.compact,
-                                            value: isDone,
-                                            onChanged: (_) => onToggleTask(task),
+                          else
+                            ...childTasks.map((task) {
+                              final isDone = task.isCompleted;
+                              return SwipeToDeleteTile(
+                                key: ValueKey('swipe_child_${task.id}'),
+                                actionWidth: 72,
+                                showIcon: false,
+                                borderRadius: const BorderRadius.all(
+                                  Radius.circular(8),
+                                ),
+                                onDelete: () => onDeleteTask(task),
+                                child: ColoredBox(
+                                  color: shadTheme.colorScheme.card,
+                                  child: AnimatedOpacity(
+                                    duration: const Duration(milliseconds: 180),
+                                    opacity: isDone ? 0.48 : 1.0,
+                                    child: Row(
+                                      children: [
+                                        Checkbox(
+                                          visualDensity: VisualDensity.compact,
+                                          value: isDone,
+                                          onChanged: (_) => onToggleTask(task),
+                                        ),
+                                        Expanded(
+                                          child: Text(
+                                            task.title,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: shadTheme.textTheme.small
+                                                .copyWith(
+                                              decoration: isDone
+                                                  ? TextDecoration.lineThrough
+                                                  : null,
+                                            ),
                                           ),
-                                          Expanded(
+                                        ),
+                                        if (task.dueDate != null)
+                                          Padding(
+                                            padding: const EdgeInsets.only(
+                                              right: 4,
+                                            ),
                                             child: Text(
-                                              task.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: shadTheme.textTheme.small
-                                                  .copyWith(
-                                                decoration: isDone
-                                                    ? TextDecoration.lineThrough
-                                                    : null,
+                                              DateFormatter.formatTime(
+                                                DateTime
+                                                    .fromMillisecondsSinceEpoch(
+                                                  task.dueDate!,
+                                                ),
                                               ),
+                                              style: shadTheme.textTheme.muted
+                                                  .copyWith(fontSize: 11),
                                             ),
                                           ),
-                                          if (task.dueDate != null)
-                                            Padding(
-                                              padding: const EdgeInsets.only(
-                                                right: 4,
-                                              ),
-                                              child: Text(
-                                                DateFormatter.formatTime(
-                                                  DateTime
-                                                      .fromMillisecondsSinceEpoch(
-                                                    task.dueDate!,
-                                                  ),
-                                                ),
-                                                style: shadTheme.textTheme.muted
-                                                    .copyWith(fontSize: 11),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
+                                      ],
                                     ),
                                   ),
-                                );
-                              }).toList(),
+                                ),
+                              );
+                            }),
+                          const SizedBox(height: 4),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: ShadButton.ghost(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              onPressed: onAddSubtask,
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(LucideIcons.plus, size: 14),
+                                  SizedBox(width: 4),
+                                  Text('Thêm việc nhỏ'),
+                                ],
+                              ),
                             ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ],
@@ -1235,6 +1250,7 @@ class _StandaloneTaskCard extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           opacity: isDone ? 0.48 : 1.0,
           child: ShadCard(
+            radius: BorderRadius.circular(12),
             backgroundColor: isDone
                 ? shadTheme.colorScheme.muted.withValues(alpha: 0.45)
                 : null,
@@ -1246,57 +1262,64 @@ class _StandaloneTaskCard extends StatelessWidget {
                   onChanged: (_) => onToggle(),
                 ),
                 Expanded(
-                  child: InkWell(
-                    onTap: onEdit,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        task.title,
+                        style: shadTheme.textTheme.p.copyWith(
+                          fontWeight: FontWeight.w600,
+                          decoration:
+                              isDone ? TextDecoration.lineThrough : null,
+                        ),
+                      ),
+                      if (task.description.isNotEmpty) ...[
+                        const SizedBox(height: 2),
                         Text(
-                          task.title,
-                          style: shadTheme.textTheme.p.copyWith(
-                            fontWeight: FontWeight.w600,
-                            decoration:
-                                isDone ? TextDecoration.lineThrough : null,
+                          task.description,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: shadTheme.textTheme.muted.copyWith(
+                            fontSize: 12,
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: priorityColor.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                AppColors.priorityLabel(task.priority),
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: priorityColor,
-                                ),
+                      ],
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: priorityColor.withValues(alpha: 0.14),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              AppColors.priorityLabel(task.priority),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: priorityColor,
                               ),
                             ),
-                            ShadBadge.outline(child: Text(task.category)),
-                            if (task.dueDate != null)
-                              ShadBadge.secondary(
-                                child: Text(
-                                  DateFormatter.formatEpochDateTime(
-                                    task.dueDate!,
-                                  ),
-                                  style: const TextStyle(fontSize: 11),
+                          ),
+                          ShadBadge.outline(child: Text(task.category)),
+                          if (task.dueDate != null)
+                            ShadBadge.secondary(
+                              child: Text(
+                                DateFormatter.formatEpochDateTime(
+                                  task.dueDate!,
                                 ),
+                                style: const TextStyle(fontSize: 11),
                               ),
-                          ],
-                        ),
-                      ],
-                    ),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
               ],

@@ -49,7 +49,43 @@ class WorkspaceProvider extends ChangeNotifier {
     SupabaseStorageService? storage,
   })  : _api = api ?? WorkspaceApiService(),
         _notifications = notifications ?? NotificationService.instance,
-        _storage = storage ?? SupabaseStorageService();
+        _storage = storage ?? SupabaseStorageService() {
+    unawaited(_restoreTaskRemindMinutes());
+  }
+
+  static const String _remindMinutesCacheKey = 'ws_task_remind_minutes_v1';
+
+  int remindBeforeMinutesForTask(String taskId) =>
+      _taskRemindMinutes[taskId] ?? 10;
+
+  Future<void> _restoreTaskRemindMinutes() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_remindMinutesCacheKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      for (final entry in decoded.entries) {
+        final mins = (entry.value as num?)?.toInt();
+        if (mins != null) {
+          _taskRemindMinutes[entry.key] = mins;
+        }
+      }
+    } catch (e) {
+      debugPrint('Bỏ qua lỗi đọc cấu hình nhắc trước việc nhóm: $e');
+    }
+  }
+
+  Future<void> _saveTaskRemindMinutes() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _remindMinutesCacheKey,
+        jsonEncode(_taskRemindMinutes),
+      );
+    } catch (e) {
+      debugPrint('Bỏ qua lỗi lưu cấu hình nhắc trước việc nhóm: $e');
+    }
+  }
 
   List<WorkspaceSummary> get workspaces => List.unmodifiable(_workspaces);
   Map<String, WorkspaceOverview> get overviewCache =>
@@ -796,6 +832,7 @@ class WorkspaceProvider extends ChangeNotifier {
 
     if (dueDate != null) {
       _taskRemindMinutes[created.id] = remindBeforeMinutes;
+      unawaited(_saveTaskRemindMinutes());
       _scheduledTaskSignatures[created.id] =
           '${created.dueDate}|${created.title}|$remindBeforeMinutes';
       final wsName = _activeOverview?.workspace.name ?? 'Nhóm';
@@ -850,6 +887,7 @@ class WorkspaceProvider extends ChangeNotifier {
 
     if (dueDate != null && !optimistic.isCompleted) {
       _taskRemindMinutes[existing.id] = remindBeforeMinutes;
+      unawaited(_saveTaskRemindMinutes());
       _scheduledTaskSignatures[existing.id] =
           '$dueDate|$title|$remindBeforeMinutes';
       final wsName = _activeOverview?.workspace.name ?? 'Nhóm';
@@ -970,6 +1008,7 @@ class WorkspaceProvider extends ChangeNotifier {
     final previous = _overviewCache[workspaceId];
     _scheduledTaskSignatures.remove(taskId);
     _taskRemindMinutes.remove(taskId);
+    unawaited(_saveTaskRemindMinutes());
     unawaited(_notifications.cancelWorkspaceTaskReminder(taskId));
 
     // Xóa ngay trên UI (0ms)

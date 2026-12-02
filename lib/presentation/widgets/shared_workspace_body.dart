@@ -14,6 +14,7 @@ import '../../data/models/workspace_models.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/schedule_provider.dart';
 import '../../providers/workspace_provider.dart';
+import 'compact_picker_field.dart';
 import 'full_screen_image_viewer.dart';
 import 'swipe_to_delete_tile.dart';
 import 'workspace_members_sheet.dart';
@@ -351,7 +352,11 @@ class SharedWorkspaceBody extends StatefulWidget {
     DateTime? dueDate = existingTask?.dueDate != null
         ? DateTime.fromMillisecondsSinceEpoch(existingTask!.dueDate!)
         : null;
-    var remindBeforeMinutes = 10;
+    var remindBeforeMinutes = isEditing
+        ? context
+            .read<WorkspaceProvider>()
+            .remindBeforeMinutesForTask(existingTask.id)
+        : 10;
     WorkspaceMember? selectedAssignee;
     if (isEditing) {
       if (existingTask.assigneeUid != null) {
@@ -413,48 +418,50 @@ class SharedWorkspaceBody extends StatefulWidget {
               });
             }
 
-            return ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(ctx).height * 0.88,
-              ),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(18, 4, 18, 18 + bottomInset),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        isEditing ? 'Sửa Công việc nhóm' : 'Giao Công việc nhóm',
-                        style: shadTheme.textTheme.h4,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        isEditing
-                            ? 'Cập nhật nội dung, hạn chót & thành viên phụ trách.'
-                            : 'Phân công việc, đặt hạn chót & nhắc nhở cho thành viên.',
-                        style: shadTheme.textTheme.muted,
-                      ),
-                      const SizedBox(height: 14),
-                      ShadInput(
-                        controller: titleCtrl,
-                        placeholder:
-                            const Text('VD: Chuẩn bị slide thuyết trình'),
-                        autofocus: !isEditing,
-                      ),
+            final availableHeight =
+                (MediaQuery.sizeOf(ctx).height - bottomInset).clamp(260.0, 900.0);
+
+            return Padding(
+              padding: EdgeInsets.only(bottom: bottomInset),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: availableHeight * 0.9),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              isEditing
+                                  ? 'Sửa Công việc nhóm'
+                                  : 'Giao Công việc nhóm',
+                              style: shadTheme.textTheme.h4,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              isEditing
+                                  ? 'Cập nhật nội dung, hạn chót & thành viên phụ trách.'
+                                  : 'Phân công việc, đặt hạn chót & nhắc nhở cho thành viên.',
+                              style: shadTheme.textTheme.muted,
+                            ),
+                            const SizedBox(height: 14),
+                            ShadInput(
+                              controller: titleCtrl,
+                              placeholder: const Text(
+                                'VD: Chuẩn bị slide thuyết trình',
+                              ),
+                            ),
                       const SizedBox(height: 10),
                       ShadInput(
                         controller: descCtrl,
                         placeholder: const Text('Mô tả chi tiết (tùy chọn)'),
                       ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'Hạn chót (Deadline)',
-                        style: shadTheme.textTheme.small.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 12),
                       Row(
                         children: [
                           Expanded(
@@ -475,7 +482,7 @@ class SharedWorkspaceBody extends StatefulWidget {
                                   Flexible(
                                     child: Text(
                                       dueDate == null
-                                          ? 'Chọn ngày & giờ hạn chót'
+                                          ? 'Chọn hạn chót (Deadline)'
                                           : DateFormatter.formatDateTime(
                                               dueDate!,
                                             ),
@@ -497,98 +504,101 @@ class SharedWorkspaceBody extends StatefulWidget {
                           ],
                         ],
                       ),
-                      AnimatedSize(
-                        duration: const Duration(milliseconds: 180),
-                        curve: Curves.easeOutCubic,
-                        alignment: Alignment.topCenter,
-                        child: dueDate == null
-                            ? const SizedBox.shrink()
-                            : Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  const SizedBox(height: 12),
-                                  Text(
-                                    'Nhắc trước hạn chót',
-                                    style: shadTheme.textTheme.small.copyWith(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Wrap(
-                                    spacing: 6,
-                                    runSpacing: 6,
-                                    children: const [
-                                      (0, 'Đúng giờ'),
-                                      (1, '1 phút'),
-                                      (5, '5 phút'),
-                                      (10, '10 phút'),
-                                      (15, '15 phút'),
-                                      (30, '30 phút'),
-                                      (60, '1 giờ'),
-                                    ].map((item) {
-                                      final (mins, label) = item;
-                                      return ChoiceChip(
-                                        label: Text(label),
-                                        selected: remindBeforeMinutes == mins,
-                                        onSelected: (_) => setModalState(
-                                          () => remindBeforeMinutes = mins,
-                                        ),
-                                      );
-                                    }).toList(),
-                                  ),
-                                ],
-                              ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'Giao cho thành viên',
-                        style: shadTheme.textTheme.small.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
+                      const SizedBox(height: 12),
+                      // Gom gọn Mức ưu tiên & Nhắc trước hạn chót bằng CompactPickerField chuẩn Shadcn
+                      Row(
                         children: [
-                          ChoiceChip(
-                            label: const Text('Cả nhóm'),
-                            selected: selectedAssignee == null,
-                            onSelected: (_) =>
-                                setModalState(() => selectedAssignee = null),
+                          Expanded(
+                            child: CompactPickerField<int>(
+                              label: 'Mức ưu tiên',
+                              sheetTitle: 'Chọn mức độ ưu tiên',
+                              value: priority,
+                              options: [2, 1, 0]
+                                  .map(
+                                    (p) => PickerOption<int>(
+                                      value: p,
+                                      label: AppColors.priorityLabel(p),
+                                      subtitle: p == 2
+                                          ? 'Khẩn cấp, cần ưu tiên sớm'
+                                          : p == 1
+                                              ? 'Quan trọng vừa phải'
+                                              : 'Không gấp, xử lý khi rảnh',
+                                      leading: PriorityDot(
+                                        color: AppColors.priorityColor(p),
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              onChanged: (v) =>
+                                  setModalState(() => priority = v),
+                            ),
                           ),
-                          ...overview.members.map((m) {
-                            return ChoiceChip(
-                              label: Text(m.displayName),
-                              selected: selectedAssignee?.userUid == m.userUid,
-                              onSelected: (_) =>
-                                  setModalState(() => selectedAssignee = m),
-                            );
-                          }),
+                          if (dueDate != null) ...[
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: CompactPickerField<int>(
+                                label: 'Nhắc trước',
+                                sheetTitle: 'Nhắc trước hạn chót',
+                                prefixIcon: LucideIcons.bell,
+                                value: remindBeforeMinutes,
+                                options: const [
+                                  (0, 'Đúng giờ'),
+                                  (1, '1 phút'),
+                                  (5, '5 phút'),
+                                  (10, '10 phút'),
+                                  (15, '15 phút'),
+                                  (30, '30 phút'),
+                                  (60, '1 giờ'),
+                                ]
+                                    .map(
+                                      (item) => PickerOption<int>(
+                                        value: item.$1,
+                                        label: item.$2,
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) => setModalState(
+                                  () => remindBeforeMinutes = v,
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
                       ),
-                      const SizedBox(height: 14),
-                      Text(
-                        'Mức ưu tiên',
-                        style: shadTheme.textTheme.small.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Wrap(
-                        spacing: 6,
-                        children: [2, 1, 0].map((p) {
-                          return ChoiceChip(
-                            label: Text(AppColors.priorityLabel(p)),
-                            selected: priority == p,
-                            avatar: CircleAvatar(
-                              radius: 4.5,
-                              backgroundColor: AppColors.priorityColor(p),
+                      const SizedBox(height: 12),
+                      // Thu gọn Giao cho thành viên bằng CompactPickerField
+                      CompactPickerField<String?>(
+                        label: 'Giao cho thành viên',
+                        sheetTitle: 'Chọn người phụ trách',
+                        prefixIcon: LucideIcons.users,
+                        value: selectedAssignee?.userUid,
+                        options: [
+                          const PickerOption<String?>(
+                            value: null,
+                            label: 'Cả nhóm',
+                            subtitle: 'Tất cả thành viên cùng phụ trách',
+                          ),
+                          ...overview.members.map(
+                            (m) => PickerOption<String?>(
+                              value: m.userUid,
+                              label: m.displayName,
+                              subtitle: m.role == 'Owner'
+                                  ? 'Nhóm trưởng'
+                                  : 'Thành viên',
                             ),
-                            onSelected: (_) =>
-                                setModalState(() => priority = p),
-                          );
-                        }).toList(),
+                          ),
+                        ],
+                        onChanged: (uid) {
+                          setModalState(() {
+                            if (uid == null) {
+                              selectedAssignee = null;
+                            } else {
+                              selectedAssignee = overview.members.firstWhere(
+                                (m) => m.userUid == uid,
+                              );
+                            }
+                          });
+                        },
                       ),
                       if (errorText != null) ...[
                         const SizedBox(height: 10),
@@ -601,8 +611,14 @@ class SharedWorkspaceBody extends StatefulWidget {
                           ),
                         ),
                       ],
-                      const SizedBox(height: 18),
-                      Row(
+                          ],
+                        ),
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+                      child: Row(
                         children: [
                           Expanded(
                             child: ShadButton.outline(
@@ -723,8 +739,8 @@ class SharedWorkspaceBody extends StatefulWidget {
                           ),
                         ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -1554,6 +1570,7 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                   ),
                   child: ShadCard(
                     width: double.infinity,
+                    radius: BorderRadius.circular(12),
                     padding: const EdgeInsets.all(12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1692,6 +1709,7 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                   ),
                   child: ShadCard(
                     width: double.infinity,
+                    radius: BorderRadius.circular(12),
                     padding: const EdgeInsets.all(12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
