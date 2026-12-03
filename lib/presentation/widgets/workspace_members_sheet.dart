@@ -240,6 +240,80 @@ class _WorkspaceMembersSheetState extends State<WorkspaceMembersSheet> {
             ],
             const Divider(height: 22),
 
+            // Cài đặt phân quyền nhóm mặc định (chỉ Nhóm trưởng thấy)
+            if (isOwner) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: shadTheme.colorScheme.card,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: shadTheme.colorScheme.border),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      overview.workspace.allowMembersEditTasks
+                          ? LucideIcons.lockOpen
+                          : LucideIcons.lock,
+                      size: 16,
+                      color: overview.workspace.allowMembersEditTasks
+                          ? shadTheme.colorScheme.primary
+                          : const Color(0xFFD97706),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Cho phép thành viên sửa / xóa việc',
+                            style: shadTheme.textTheme.small.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            overview.workspace.allowMembersEditTasks
+                                ? 'Mặc định: thành viên được sửa/xóa việc mới giao.'
+                                : 'Mặc định khóa: chỉ Nhóm trưởng được sửa/xóa.',
+                            style: shadTheme.textTheme.muted.copyWith(
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ShadSwitch(
+                      value: overview.workspace.allowMembersEditTasks,
+                      onChanged: (v) {
+                        HapticFeedback.selectionClick();
+                        final messenger = ScaffoldMessenger.maybeOf(context);
+                        wsProvider
+                            .updateWorkspaceSettings(
+                              workspaceId: overview.workspace.id,
+                              requesterUid: currentUid,
+                              allowMembersEditTasks: v,
+                            )
+                            .catchError((Object e) {
+                          messenger?.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                e.toString().replaceFirst('Exception: ', ''),
+                              ),
+                            ),
+                          );
+                        });
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+            ],
+
             // Tiêu đề danh sách thành viên
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,

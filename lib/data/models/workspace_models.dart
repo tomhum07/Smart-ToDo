@@ -9,6 +9,7 @@ class WorkspaceSummary {
   final String ownerUid;
   final String ownerName;
   final int memberCount;
+  final bool allowMembersEditTasks;
   final int createdAt;
 
   const WorkspaceSummary({
@@ -19,8 +20,27 @@ class WorkspaceSummary {
     required this.ownerUid,
     required this.ownerName,
     this.memberCount = 1,
+    this.allowMembersEditTasks = true,
     required this.createdAt,
   });
+
+  WorkspaceSummary copyWith({
+    int? memberCount,
+    bool? allowMembersEditTasks,
+  }) {
+    return WorkspaceSummary(
+      id: id,
+      name: name,
+      description: description,
+      inviteCode: inviteCode,
+      ownerUid: ownerUid,
+      ownerName: ownerName,
+      memberCount: memberCount ?? this.memberCount,
+      allowMembersEditTasks:
+          allowMembersEditTasks ?? this.allowMembersEditTasks,
+      createdAt: createdAt,
+    );
+  }
 
   factory WorkspaceSummary.fromJson(Map<String, dynamic> json) {
     return WorkspaceSummary(
@@ -31,6 +51,7 @@ class WorkspaceSummary {
       ownerUid: (json['ownerUid'] as String?) ?? '',
       ownerName: (json['ownerName'] as String?) ?? '',
       memberCount: (json['memberCount'] as num?)?.toInt() ?? 1,
+      allowMembersEditTasks: (json['allowMembersEditTasks'] as bool?) ?? true,
       createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
     );
   }
@@ -43,6 +64,7 @@ class WorkspaceSummary {
         'ownerUid': ownerUid,
         'ownerName': ownerName,
         'memberCount': memberCount,
+        'allowMembersEditTasks': allowMembersEditTasks,
         'createdAt': createdAt,
       };
 }
@@ -83,11 +105,14 @@ class WorkspaceSchedule {
   final int dayOfWeek;
   final String? scheduleDate;
   final bool isRecurring;
+  final List<int> repeatDays;
   final String startTime;
   final String endTime;
   final String location;
   final String note;
   final String colorHex;
+  final int? dueDate;
+  final int remindBeforeMinutes;
   final String createdByName;
   final int updatedAt;
 
@@ -98,16 +123,31 @@ class WorkspaceSchedule {
     required this.dayOfWeek,
     this.scheduleDate,
     this.isRecurring = false,
-    required this.startTime,
-    required this.endTime,
+    this.repeatDays = const [],
+    this.startTime = '',
+    this.endTime = '',
     this.location = '',
     this.note = '',
     this.colorHex = '#DBEAFE',
+    this.dueDate,
+    this.remindBeforeMinutes = 10,
     this.createdByName = '',
     required this.updatedAt,
   });
 
+  bool get hasTimeRange =>
+      startTime.trim().isNotEmpty && endTime.trim().isNotEmpty;
+
+  List<int> get effectiveRepeatDays {
+    if (repeatDays.isNotEmpty) return repeatDays;
+    if (isRecurring) return [dayOfWeek];
+    return const [];
+  }
+
+  bool get hasRepeatDays => effectiveRepeatDays.isNotEmpty;
+
   bool occursOnDate(DateTime date) {
+    if (repeatDays.isNotEmpty) return repeatDays.contains(date.weekday);
     if (isRecurring) return dayOfWeek == date.weekday;
     if (scheduleDate != null && scheduleDate!.isNotEmpty) {
       return scheduleDate == ScheduleModel.formatIsoDate(date);
@@ -120,11 +160,15 @@ class WorkspaceSchedule {
     int? dayOfWeek,
     String? scheduleDate,
     bool? isRecurring,
+    List<int>? repeatDays,
     String? startTime,
     String? endTime,
     String? location,
     String? note,
     String? colorHex,
+    int? dueDate,
+    bool clearDueDate = false,
+    int? remindBeforeMinutes,
     int? updatedAt,
   }) {
     return WorkspaceSchedule(
@@ -134,29 +178,40 @@ class WorkspaceSchedule {
       dayOfWeek: dayOfWeek ?? this.dayOfWeek,
       scheduleDate: scheduleDate ?? this.scheduleDate,
       isRecurring: isRecurring ?? this.isRecurring,
+      repeatDays: repeatDays ?? this.repeatDays,
       startTime: startTime ?? this.startTime,
       endTime: endTime ?? this.endTime,
       location: location ?? this.location,
       note: note ?? this.note,
       colorHex: colorHex ?? this.colorHex,
+      dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
+      remindBeforeMinutes: remindBeforeMinutes ?? this.remindBeforeMinutes,
       createdByName: createdByName,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
   factory WorkspaceSchedule.fromJson(Map<String, dynamic> json) {
+    final day = (json['dayOfWeek'] as num?)?.toInt() ?? 1;
+    final isRec = (json['isRecurring'] as bool?) ?? false;
+    final parsedRepeat = ScheduleModel.parseRepeatDays(json['repeatDays']);
     return WorkspaceSchedule(
       id: (json['id'] as String?) ?? '',
       workspaceId: (json['workspaceId'] as String?) ?? '',
       title: (json['title'] as String?) ?? '',
-      dayOfWeek: (json['dayOfWeek'] as num?)?.toInt() ?? 1,
+      dayOfWeek: day,
       scheduleDate: json['scheduleDate'] as String?,
-      isRecurring: (json['isRecurring'] as bool?) ?? false,
-      startTime: (json['startTime'] as String?) ?? '07:30',
-      endTime: (json['endTime'] as String?) ?? '09:30',
+      isRecurring: isRec,
+      repeatDays: parsedRepeat.isNotEmpty
+          ? parsedRepeat
+          : (isRec ? [day] : const []),
+      startTime: (json['startTime'] as String?) ?? '',
+      endTime: (json['endTime'] as String?) ?? '',
       location: (json['location'] as String?) ?? '',
       note: (json['note'] as String?) ?? '',
       colorHex: (json['colorHex'] as String?) ?? '#DBEAFE',
+      dueDate: (json['dueDate'] as num?)?.toInt(),
+      remindBeforeMinutes: (json['remindBeforeMinutes'] as num?)?.toInt() ?? 10,
       createdByName: (json['createdByName'] as String?) ?? '',
       updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
     );
@@ -174,6 +229,7 @@ class WorkspaceTask {
   final int? dueDate;
   final String? assigneeUid;
   final String? assigneeName;
+  final bool allowMembersEdit;
   final int updatedAt;
 
   const WorkspaceTask({
@@ -187,6 +243,7 @@ class WorkspaceTask {
     this.dueDate,
     this.assigneeUid,
     this.assigneeName,
+    this.allowMembersEdit = true,
     required this.updatedAt,
   });
 
@@ -202,6 +259,7 @@ class WorkspaceTask {
     String? assigneeUid,
     String? assigneeName,
     bool clearAssignee = false,
+    bool? allowMembersEdit,
     int? updatedAt,
   }) {
     return WorkspaceTask(
@@ -215,6 +273,7 @@ class WorkspaceTask {
       dueDate: clearDueDate ? null : (dueDate ?? this.dueDate),
       assigneeUid: clearAssignee ? null : (assigneeUid ?? this.assigneeUid),
       assigneeName: clearAssignee ? null : (assigneeName ?? this.assigneeName),
+      allowMembersEdit: allowMembersEdit ?? this.allowMembersEdit,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -231,6 +290,7 @@ class WorkspaceTask {
       dueDate: (json['dueDate'] as num?)?.toInt(),
       assigneeUid: json['assigneeUid'] as String?,
       assigneeName: json['assigneeName'] as String?,
+      allowMembersEdit: (json['allowMembersEdit'] as bool?) ?? true,
       updatedAt: (json['updatedAt'] as num?)?.toInt() ?? 0,
     );
   }

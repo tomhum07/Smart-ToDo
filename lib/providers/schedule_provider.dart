@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 import '../data/local/database_helper.dart';
 import '../data/models/schedule_model.dart';
 import '../data/remote/firebase_sync_service.dart';
+import '../data/services/notification_service.dart';
 
 /// Mô hình lựa chọn Không gian làm việc (Cá nhân hoặc Không gian nhóm từ .NET Web API ở Phase 4).
 class WorkspaceOption {
@@ -159,15 +160,22 @@ class ScheduleProvider extends ChangeNotifier {
     required int dayOfWeek,
     DateTime? scheduleDate,
     bool isRecurring = false,
-    required String startTime,
-    required String endTime,
+    List<int> repeatDays = const [],
+    String startTime = '',
+    String endTime = '',
     String location = '',
     String note = '',
     required String colorHex,
+    int? dueDate,
+    int remindBeforeMinutes = 10,
+    int repeatCount = 1,
+    int repeatIntervalSeconds = 60,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final targetDate = scheduleDate ?? selectedDate;
     final isoDate = ScheduleModel.formatIsoDate(targetDate);
+    final normalizedRepeat = repeatDays.toSet().where((d) => d >= 1 && d <= 7).toList()
+      ..sort();
 
     final schedule = ScheduleModel(
       id: existing?.id ?? _uuid.v4(),
@@ -175,12 +183,17 @@ class ScheduleProvider extends ChangeNotifier {
       title: title.trim(),
       dayOfWeek: targetDate.weekday,
       scheduleDate: isoDate,
-      isRecurring: isRecurring,
-      startTime: startTime,
-      endTime: endTime,
+      isRecurring: isRecurring || normalizedRepeat.isNotEmpty,
+      repeatDays: normalizedRepeat,
+      startTime: startTime.trim(),
+      endTime: endTime.trim(),
       location: location.trim(),
       note: note.trim(),
       colorHex: colorHex,
+      dueDate: dueDate,
+      remindBeforeMinutes: remindBeforeMinutes,
+      repeatCount: repeatCount,
+      repeatIntervalSeconds: repeatIntervalSeconds,
       updatedAt: now,
       isDeleted: false,
       isSynced: false,
@@ -195,6 +208,14 @@ class ScheduleProvider extends ChangeNotifier {
     notifyListeners();
 
     await _db.upsertSchedule(schedule);
+    await NotificationService.instance.scheduleScheduleReminder(
+      scheduleId: schedule.id,
+      title: schedule.title,
+      dueDate: schedule.dueDate,
+      remindBeforeMinutes: schedule.remindBeforeMinutes,
+      repeatCount: schedule.repeatCount,
+      repeatIntervalSeconds: schedule.repeatIntervalSeconds,
+    );
     _syncInBackground(userId);
   }
 
@@ -202,6 +223,7 @@ class ScheduleProvider extends ChangeNotifier {
     _schedules = _schedules.where((s) => s.id != schedule.id).toList();
     notifyListeners();
 
+    await NotificationService.instance.cancelScheduleReminder(schedule.id);
     await _db.softDeleteSchedule(schedule.id);
     _syncInBackground(schedule.userId);
   }

@@ -294,3 +294,131 @@ class PriorityDot extends StatelessWidget {
     );
   }
 }
+
+/// Bộ chọn lặp lại theo từng ngày trong tuần kiểu Báo thức (T2..CN).
+class RepeatDaysSelector extends StatelessWidget {
+  final Set<int> selectedDays;
+  final ValueChanged<int> onToggleDay;
+  final String label;
+
+  const RepeatDaysSelector({
+    super.key,
+    required this.selectedDays,
+    required this.onToggleDay,
+    this.label = 'Lặp lại theo ngày',
+  });
+
+  static const _dayItems = <(int, String)>[
+    (1, 'T2'),
+    (2, 'T3'),
+    (3, 'T4'),
+    (4, 'T5'),
+    (5, 'T6'),
+    (6, 'T7'),
+    (7, 'CN'),
+  ];
+
+  String _summaryLabel() {
+    if (selectedDays.isEmpty) return 'Không lặp';
+    final sorted = selectedDays.toList()..sort();
+    if (sorted.length == 7) return 'Hằng ngày';
+    if (sorted.length == 5 && sorted.first == 1 && sorted.last == 5) {
+      return 'T2 – T6';
+    }
+    const labels = {
+      1: 'T2',
+      2: 'T3',
+      3: 'T4',
+      4: 'T5',
+      5: 'T6',
+      6: 'T7',
+      7: 'CN',
+    };
+    return sorted.map((d) => labels[d] ?? 'T$d').join(', ');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shadTheme = ShadTheme.of(context);
+    final primary = shadTheme.colorScheme.primary;
+    final primaryFg = shadTheme.colorScheme.primaryForeground;
+    final border = shadTheme.colorScheme.border;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              label,
+              style: shadTheme.textTheme.muted.copyWith(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            Text(
+              _summaryLabel(),
+              style: shadTheme.textTheme.muted.copyWith(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: selectedDays.isNotEmpty ? primary : null,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: _dayItems.map((item) {
+            final (day, shortName) = item;
+            final isSelected = selectedDays.contains(day);
+            return Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: Material(
+                  color: isSelected
+                      ? primary
+                      : shadTheme.colorScheme.background,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      onToggleDay(day);
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      height: 36,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: isSelected ? primary : border,
+                        ),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          shortName,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: isSelected
+                                ? primaryFg
+                                : shadTheme.colorScheme.foreground,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ],
+    );
+  }
+}

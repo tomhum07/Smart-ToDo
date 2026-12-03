@@ -11,6 +11,7 @@ class SwipeToDeleteTile extends StatefulWidget {
   final Widget child;
   final VoidCallback onDelete;
   final VoidCallback? onEdit;
+  final bool allowDelete;
   final double actionWidth;
   final BorderRadius borderRadius;
   final String deleteLabel;
@@ -23,6 +24,7 @@ class SwipeToDeleteTile extends StatefulWidget {
     required this.child,
     required this.onDelete,
     this.onEdit,
+    this.allowDelete = true,
     this.actionWidth = 84,
     this.borderRadius = const BorderRadius.all(Radius.circular(12)),
     this.deleteLabel = 'Xóa',
@@ -61,8 +63,10 @@ class _SwipeToDeleteTileState extends State<SwipeToDeleteTile>
   void _handleDragUpdate(DragUpdateDetails details) {
     final delta = details.primaryDelta ?? 0;
     final minBound = widget.onEdit != null ? -1.0 : 0.0;
+    final maxBound = widget.allowDelete ? 1.0 : 0.0;
+    if (minBound == 0.0 && maxBound == 0.0) return;
     final nextValue = (_controller.value - delta / widget.actionWidth)
-        .clamp(minBound, 1.0);
+        .clamp(minBound, maxBound);
     _controller.value = nextValue;
   }
 
@@ -70,7 +74,7 @@ class _SwipeToDeleteTileState extends State<SwipeToDeleteTile>
     final velocity = details.primaryVelocity ?? 0;
     final v = _controller.value;
 
-    if (v > 0 || (v == 0 && velocity < -200)) {
+    if (widget.allowDelete && (v > 0 || (v == 0 && velocity < -200))) {
       final shouldOpenDelete =
           velocity < -200 || (velocity <= 200 && v >= 0.35);
       if (shouldOpenDelete) {

@@ -65,19 +65,27 @@ class SharedWorkspaceBody extends StatefulWidget {
     final locationCtrl =
         TextEditingController(text: existingSchedule?.location ?? '');
     final noteCtrl = TextEditingController(text: existingSchedule?.note ?? '');
-    var startTime = existingSchedule != null
+    TimeOfDay? startTime = (existingSchedule != null &&
+            existingSchedule.hasTimeRange)
         ? _parseTimeOfDay(
             existingSchedule.startTime,
             const TimeOfDay(hour: 7, minute: 30),
           )
-        : const TimeOfDay(hour: 7, minute: 30);
-    var endTime = existingSchedule != null
+        : null;
+    TimeOfDay? endTime = (existingSchedule != null &&
+            existingSchedule.hasTimeRange)
         ? _parseTimeOfDay(
             existingSchedule.endTime,
             const TimeOfDay(hour: 9, minute: 30),
           )
-        : const TimeOfDay(hour: 9, minute: 30);
-    var isRecurring = existingSchedule?.isRecurring ?? false;
+        : null;
+    final repeatDays = Set<int>.from(
+      existingSchedule?.effectiveRepeatDays ?? const [],
+    );
+    DateTime? dueDate = existingSchedule?.dueDate != null
+        ? DateTime.fromMillisecondsSinceEpoch(existingSchedule!.dueDate!)
+        : null;
+    var remindBeforeMinutes = existingSchedule?.remindBeforeMinutes ?? 10;
     var isSaving = false;
     String? errorText;
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -96,223 +104,451 @@ class SharedWorkspaceBody extends StatefulWidget {
           builder: (ctx, setModalState) {
             final shadTheme = ShadTheme.of(ctx);
             final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+            final availableHeight =
+                (MediaQuery.sizeOf(ctx).height - bottomInset)
+                    .clamp(260.0, 900.0);
+            final hasTimeRange = startTime != null && endTime != null;
+
+            Future<void> pickDueDate() async {
+              FocusScope.of(ctx).unfocus();
+              HapticFeedback.selectionClick();
+              final now = DateTime.now();
+              final initial = dueDate ?? now.add(const Duration(hours: 1));
+              final pickedDate = await showDatePicker(
+                context: ctx,
+                initialDate: initial,
+                firstDate: DateTime(now.year - 1),
+                lastDate: DateTime(now.year + 5),
+              );
+              if (pickedDate == null || !ctx.mounted) return;
+              final pickedTime = await showTimePicker(
+                context: ctx,
+                initialTime: TimeOfDay.fromDateTime(initial),
+                builder: (c, child) => MediaQuery(
+                  data: MediaQuery.of(c).copyWith(alwaysUse24HourFormat: true),
+                  child: child!,
+                ),
+              );
+              if (!ctx.mounted) return;
+              final time = pickedTime ?? const TimeOfDay(hour: 23, minute: 59);
+              setModalState(() {
+                dueDate = DateTime(
+                  pickedDate.year,
+                  pickedDate.month,
+                  pickedDate.day,
+                  time.hour,
+                  time.minute,
+                );
+              });
+            }
 
             return Padding(
-              padding: EdgeInsets.fromLTRB(18, 4, 18, 18 + bottomInset),
-              child: SingleChildScrollView(
+              padding: EdgeInsets.only(bottom: bottomInset),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: availableHeight * 0.9),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Text(
-                      isEditing ? 'Sửa Mục lớn chung' : 'Thêm Mục lớn chung',
-                      style: shadTheme.textTheme.h4,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Ngày ${DateFormatter.formatDate(selectedDate)} • ${overview.workspace.name}',
-                      style: shadTheme.textTheme.muted,
-                    ),
-                    const SizedBox(height: 14),
-                    ShadInput(
-                      controller: titleCtrl,
-                      placeholder: const Text('VD: Họp tổng kết tuần'),
-                      autofocus: !isEditing,
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ShadButton.outline(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 10,
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(18, 4, 18, 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              isEditing
+                                  ? 'Sửa Mục lớn chung'
+                                  : 'Thêm Mục lớn chung',
+                              style: shadTheme.textTheme.h4,
                             ),
-                            onPressed: () async {
-                              final p = await showTimePicker(
-                                context: ctx,
-                                initialTime: startTime,
-                                builder: (c, child) => MediaQuery(
-                                  data: MediaQuery.of(c)
-                                      .copyWith(alwaysUse24HourFormat: true),
-                                  child: child!,
+                            const SizedBox(height: 2),
+                            Text(
+                              'Ngày ${DateFormatter.formatDate(selectedDate)} • ${overview.workspace.name}',
+                              style: shadTheme.textTheme.muted,
+                            ),
+                            const SizedBox(height: 14),
+                            ShadInput(
+                              controller: titleCtrl,
+                              placeholder: const Text('VD: Họp tổng kết tuần'),
+                            ),
+                            const SizedBox(height: 12),
+                            // Lặp lại theo từng ngày (giống báo thức)
+                            RepeatDaysSelector(
+                              selectedDays: repeatDays,
+                              onToggleDay: (day) {
+                                setModalState(() {
+                                  if (repeatDays.contains(day)) {
+                                    repeatDays.remove(day);
+                                  } else {
+                                    repeatDays.add(day);
+                                  }
+                                });
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            // Khung giờ (mặc định không có, tùy chọn thêm)
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  'Khung giờ (tùy chọn)',
+                                  style: shadTheme.textTheme.muted.copyWith(
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
-                              );
-                              if (p != null) setModalState(() => startTime = p);
-                            },
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text('Từ: ${fmt(startTime)}'),
+                                if (hasTimeRange)
+                                  ShadButton.ghost(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    onPressed: () {
+                                      HapticFeedback.selectionClick();
+                                      setModalState(() {
+                                        startTime = null;
+                                        endTime = null;
+                                      });
+                                    },
+                                    child: const Text(
+                                      'Bỏ khung giờ',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                  ),
+                              ],
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ShadButton.outline(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 10,
-                            ),
-                            onPressed: () async {
-                              final p = await showTimePicker(
-                                context: ctx,
-                                initialTime: endTime,
-                                builder: (c, child) => MediaQuery(
-                                  data: MediaQuery.of(c)
-                                      .copyWith(alwaysUse24HourFormat: true),
-                                  child: child!,
+                            const SizedBox(height: 6),
+                            if (!hasTimeRange)
+                              ShadButton.outline(
+                                onPressed: () {
+                                  HapticFeedback.selectionClick();
+                                  setModalState(() {
+                                    startTime =
+                                        const TimeOfDay(hour: 7, minute: 30);
+                                    endTime =
+                                        const TimeOfDay(hour: 9, minute: 30);
+                                  });
+                                },
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(LucideIcons.clock, size: 15),
+                                    SizedBox(width: 8),
+                                    Text('Thêm khung giờ'),
+                                  ],
                                 ),
-                              );
-                              if (p != null) setModalState(() => endTime = p);
-                            },
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text('Đến: ${fmt(endTime)}'),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    ShadInput(
-                      controller: locationCtrl,
-                      placeholder: const Text('Địa điểm (tùy chọn)'),
-                    ),
-                    const SizedBox(height: 10),
-                    ShadInput(
-                      controller: noteCtrl,
-                      placeholder: const Text('Ghi chú thêm'),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Text('Lặp lại hằng tuần'),
-                        ShadSwitch(
-                          value: isRecurring,
-                          onChanged: (v) => setModalState(() => isRecurring = v),
-                        ),
-                      ],
-                    ),
-                    if (errorText != null) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        errorText!,
-                        style: const TextStyle(
-                          color: Color(0xFFDC2626),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: ShadButton.outline(
-                            onPressed:
-                                isSaving ? null : () => Navigator.pop(ctx),
-                            child: const Text('Hủy'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          flex: 2,
-                          child: ShadButton(
-                            onPressed: isSaving
-                                ? null
-                                : () async {
-                                    if (titleCtrl.text.trim().isEmpty) {
-                                      setModalState(
-                                        () => errorText =
-                                            'Vui lòng nhập tên mục lớn.',
-                                      );
-                                      return;
-                                    }
-                                    if (isEditing) {
-                                      // Cập nhật lạc quan (0ms), đóng ngay cho mượt và đồng bộ nền
-                                      final wsProvider =
-                                          context.read<WorkspaceProvider>();
-                                      HapticFeedback.lightImpact();
-                                      Navigator.pop(ctx);
-                                      wsProvider
-                                          .updateSchedule(
-                                            workspaceId: overview.workspace.id,
-                                            existing: existingSchedule,
-                                            title: titleCtrl.text.trim(),
-                                            date: selectedDate,
-                                            isRecurring: isRecurring,
-                                            startTime: fmt(startTime),
-                                            endTime: fmt(endTime),
-                                            location: locationCtrl.text.trim(),
-                                            note: noteCtrl.text.trim(),
-                                          )
-                                          .catchError((Object e) {
-                                        messenger?.showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              'Lưu mục lớn thất bại: ${e.toString().replaceFirst('Exception: ', '')}',
+                              )
+                            else
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ShadButton.outline(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 10,
+                                      ),
+                                      onPressed: () async {
+                                        final p = await showTimePicker(
+                                          context: ctx,
+                                          initialTime: startTime!,
+                                          builder: (c, child) => MediaQuery(
+                                            data: MediaQuery.of(c).copyWith(
+                                              alwaysUse24HourFormat: true,
                                             ),
+                                            child: child!,
                                           ),
                                         );
-                                      });
-                                      return;
-                                    }
-                                    setModalState(() {
-                                      isSaving = true;
-                                      errorText = null;
-                                    });
-                                    try {
-                                      final auth = context.read<AuthProvider>();
-                                      await context
-                                          .read<WorkspaceProvider>()
-                                          .addSchedule(
-                                            workspaceId: overview.workspace.id,
-                                            title: titleCtrl.text.trim(),
-                                            date: selectedDate,
-                                            isRecurring: isRecurring,
-                                            startTime: fmt(startTime),
-                                            endTime: fmt(endTime),
-                                            location: locationCtrl.text.trim(),
-                                            note: noteCtrl.text.trim(),
-                                            createdByName: auth.displayName,
-                                          );
-                                      HapticFeedback.lightImpact();
-                                      if (ctx.mounted) Navigator.pop(ctx);
-                                    } catch (e) {
-                                      if (ctx.mounted) {
-                                        setModalState(() {
-                                          isSaving = false;
-                                          errorText = e
-                                              .toString()
-                                              .replaceFirst('Exception: ', '');
-                                        });
-                                      }
-                                    }
-                                  },
-                            child: isSaving
-                                ? const Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      SizedBox(
-                                        width: 15,
-                                        height: 15,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
+                                        if (p != null) {
+                                          setModalState(() => startTime = p);
+                                        }
+                                      },
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text('Từ: ${fmt(startTime!)}'),
                                       ),
-                                      SizedBox(width: 8),
-                                      Text('Đang thêm...'),
-                                    ],
-                                  )
-                                : Text(
-                                    isEditing
-                                        ? 'Lưu thay đổi'
-                                        : 'Thêm mục lớn',
+                                    ),
                                   ),
-                          ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: ShadButton.outline(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 10,
+                                      ),
+                                      onPressed: () async {
+                                        final p = await showTimePicker(
+                                          context: ctx,
+                                          initialTime: endTime!,
+                                          builder: (c, child) => MediaQuery(
+                                            data: MediaQuery.of(c).copyWith(
+                                              alwaysUse24HourFormat: true,
+                                            ),
+                                            child: child!,
+                                          ),
+                                        );
+                                        if (p != null) {
+                                          setModalState(() => endTime = p);
+                                        }
+                                      },
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text('Đến: ${fmt(endTime!)}'),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            const SizedBox(height: 12),
+                            // Hạn chót & Nhắc trước
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ShadButton.outline(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 10,
+                                    ),
+                                    onPressed: pickDueDate,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          LucideIcons.calendarClock,
+                                          size: 16,
+                                          color: dueDate != null
+                                              ? shadTheme.colorScheme.primary
+                                              : null,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Flexible(
+                                          child: Text(
+                                            dueDate == null
+                                                ? 'Chọn hạn chót (tùy chọn)'
+                                                : DateFormatter.formatDateTime(
+                                                    dueDate!,
+                                                  ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                if (dueDate != null) ...[
+                                  const SizedBox(width: 6),
+                                  ShadButton.ghost(
+                                    padding: const EdgeInsets.all(8),
+                                    onPressed: () =>
+                                        setModalState(() => dueDate = null),
+                                    child: const Icon(LucideIcons.x, size: 16),
+                                  ),
+                                ],
+                              ],
+                            ),
+                            if (dueDate != null) ...[
+                              const SizedBox(height: 10),
+                              CompactPickerField<int>(
+                                label: 'Nhắc trước hạn chót',
+                                sheetTitle: 'Nhắc trước hạn chót',
+                                prefixIcon: LucideIcons.bell,
+                                value: remindBeforeMinutes,
+                                options: const [
+                                  (0, 'Đúng giờ'),
+                                  (1, '1 phút'),
+                                  (5, '5 phút'),
+                                  (10, '10 phút'),
+                                  (15, '15 phút'),
+                                  (30, '30 phút'),
+                                  (60, '1 giờ'),
+                                ]
+                                    .map(
+                                      (item) => PickerOption<int>(
+                                        value: item.$1,
+                                        label: item.$2,
+                                      ),
+                                    )
+                                    .toList(),
+                                onChanged: (v) => setModalState(
+                                  () => remindBeforeMinutes = v,
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: 10),
+                            ShadInput(
+                              controller: locationCtrl,
+                              placeholder: const Text('Địa điểm (tùy chọn)'),
+                            ),
+                            const SizedBox(height: 10),
+                            ShadInput(
+                              controller: noteCtrl,
+                              placeholder: const Text('Ghi chú thêm'),
+                            ),
+                            if (errorText != null) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                errorText!,
+                                style: const TextStyle(
+                                  color: Color(0xFFDC2626),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                      ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 14),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: ShadButton.outline(
+                              onPressed:
+                                  isSaving ? null : () => Navigator.pop(ctx),
+                              child: const Text('Hủy'),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            flex: 2,
+                            child: ShadButton(
+                              onPressed: isSaving
+                                  ? null
+                                  : () async {
+                                      if (titleCtrl.text.trim().isEmpty) {
+                                        setModalState(
+                                          () => errorText =
+                                              'Vui lòng nhập tên mục lớn.',
+                                        );
+                                        return;
+                                      }
+                                      if (hasTimeRange) {
+                                        final sm = startTime!.hour * 60 +
+                                            startTime!.minute;
+                                        final em = endTime!.hour * 60 +
+                                            endTime!.minute;
+                                        if (em <= sm) {
+                                          setModalState(
+                                            () => errorText =
+                                                'Giờ kết thúc phải sau giờ bắt đầu.',
+                                          );
+                                          return;
+                                        }
+                                      }
+                                      final sortedRepeat = repeatDays.toList()
+                                        ..sort();
+                                      final startStr =
+                                          hasTimeRange ? fmt(startTime!) : '';
+                                      final endStr =
+                                          hasTimeRange ? fmt(endTime!) : '';
+                                      if (isEditing) {
+                                        final wsProvider =
+                                            context.read<WorkspaceProvider>();
+                                        HapticFeedback.lightImpact();
+                                        Navigator.pop(ctx);
+                                        wsProvider
+                                            .updateSchedule(
+                                              workspaceId:
+                                                  overview.workspace.id,
+                                              existing: existingSchedule,
+                                              title: titleCtrl.text.trim(),
+                                              date: selectedDate,
+                                              isRecurring:
+                                                  sortedRepeat.isNotEmpty,
+                                              repeatDays: sortedRepeat,
+                                              startTime: startStr,
+                                              endTime: endStr,
+                                              location:
+                                                  locationCtrl.text.trim(),
+                                              note: noteCtrl.text.trim(),
+                                              dueDate: dueDate
+                                                  ?.millisecondsSinceEpoch,
+                                              remindBeforeMinutes:
+                                                  remindBeforeMinutes,
+                                            )
+                                            .catchError((Object e) {
+                                          messenger?.showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                'Lưu mục lớn thất bại: ${e.toString().replaceFirst('Exception: ', '')}',
+                                              ),
+                                            ),
+                                          );
+                                        });
+                                        return;
+                                      }
+                                      setModalState(() {
+                                        isSaving = true;
+                                        errorText = null;
+                                      });
+                                      try {
+                                        final auth =
+                                            context.read<AuthProvider>();
+                                        await context
+                                            .read<WorkspaceProvider>()
+                                            .addSchedule(
+                                              workspaceId:
+                                                  overview.workspace.id,
+                                              title: titleCtrl.text.trim(),
+                                              date: selectedDate,
+                                              isRecurring:
+                                                  sortedRepeat.isNotEmpty,
+                                              repeatDays: sortedRepeat,
+                                              startTime: startStr,
+                                              endTime: endStr,
+                                              location:
+                                                  locationCtrl.text.trim(),
+                                              note: noteCtrl.text.trim(),
+                                              dueDate: dueDate
+                                                  ?.millisecondsSinceEpoch,
+                                              remindBeforeMinutes:
+                                                  remindBeforeMinutes,
+                                              createdByName: auth.displayName,
+                                            );
+                                        HapticFeedback.lightImpact();
+                                        if (ctx.mounted) Navigator.pop(ctx);
+                                      } catch (e) {
+                                        if (ctx.mounted) {
+                                          setModalState(() {
+                                            isSaving = false;
+                                            errorText = e
+                                                .toString()
+                                                .replaceFirst(
+                                                  'Exception: ',
+                                                  '',
+                                                );
+                                          });
+                                        }
+                                      }
+                                    },
+                              child: isSaving
+                                  ? const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        SizedBox(
+                                          width: 15,
+                                          height: 15,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        ),
+                                        SizedBox(width: 8),
+                                        Text('Đang thêm...'),
+                                      ],
+                                    )
+                                  : Text(
+                                      isEditing
+                                          ? 'Lưu thay đổi'
+                                          : 'Thêm mục lớn',
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -370,6 +606,11 @@ class SharedWorkspaceBody extends StatefulWidget {
     } else if (overview.members.isNotEmpty) {
       selectedAssignee = overview.members.first;
     }
+    final currentUid = context.read<AuthProvider>().effectiveUserId;
+    final isOwner = overview.workspace.ownerUid == currentUid;
+    var allowMembersEdit = isEditing
+        ? existingTask.allowMembersEdit
+        : overview.workspace.allowMembersEditTasks;
     var isSaving = false;
     String? errorText;
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -600,6 +841,65 @@ class SharedWorkspaceBody extends StatefulWidget {
                           });
                         },
                       ),
+                      if (isOwner) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: shadTheme.colorScheme.background,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: shadTheme.colorScheme.border,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                allowMembersEdit
+                                    ? LucideIcons.lockOpen
+                                    : LucideIcons.lock,
+                                size: 15,
+                                color: allowMembersEdit
+                                    ? shadTheme.colorScheme.primary
+                                    : const Color(0xFFD97706),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Cho phép thành viên sửa / xóa',
+                                      style: shadTheme.textTheme.small.copyWith(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                    Text(
+                                      allowMembersEdit
+                                          ? 'Thành viên trong nhóm có thể chỉnh sửa.'
+                                          : 'Đã khóa: chỉ Nhóm trưởng được thay đổi.',
+                                      style: shadTheme.textTheme.muted.copyWith(
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              ShadSwitch(
+                                value: allowMembersEdit,
+                                onChanged: (v) {
+                                  HapticFeedback.selectionClick();
+                                  setModalState(() => allowMembersEdit = v);
+                                },
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (errorText != null) ...[
                         const SizedBox(height: 10),
                         Text(
@@ -663,6 +963,10 @@ class SharedWorkspaceBody extends StatefulWidget {
                                                   selectedAssignee?.userUid,
                                               assigneeName:
                                                   selectedAssignee?.displayName,
+                                              allowMembersEdit: isOwner
+                                                  ? allowMembersEdit
+                                                  : null,
+                                              requesterUid: currentUid,
                                             )
                                             .catchError((Object e) {
                                           messenger?.showSnackBar(
@@ -696,6 +1000,10 @@ class SharedWorkspaceBody extends StatefulWidget {
                                               selectedAssignee?.userUid,
                                           assigneeName:
                                               selectedAssignee?.displayName,
+                                          allowMembersEdit: isOwner
+                                              ? allowMembersEdit
+                                              : null,
+                                          requesterUid: currentUid,
                                         );
                                         HapticFeedback.lightImpact();
                                         if (ctx.mounted) Navigator.pop(ctx);
@@ -1289,10 +1597,22 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
       ),
     );
     if (confirmed == true && mounted) {
-      await context.read<WorkspaceProvider>().deleteTask(
-            workspaceId: workspaceId,
-            taskId: task.id,
+      final uid = context.read<AuthProvider>().effectiveUserId;
+      try {
+        await context.read<WorkspaceProvider>().deleteTask(
+              workspaceId: workspaceId,
+              taskId: task.id,
+              requesterUid: uid,
+            );
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(e.toString().replaceFirst('Exception: ', '')),
+            ),
           );
+        }
+      }
     }
   }
 
@@ -1577,10 +1897,30 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                       children: [
                         Row(
                           children: [
-                            ShadBadge.secondary(
-                              child: Text('${s.startTime} - ${s.endTime}'),
+                            Expanded(
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                children: [
+                                  if (s.hasTimeRange)
+                                    ShadBadge.secondary(
+                                      child: Text(
+                                        '${s.startTime} - ${s.endTime}',
+                                      ),
+                                    ),
+                                  if (s.hasRepeatDays)
+                                    ShadBadge.outline(
+                                      child: Text(
+                                        ScheduleModel.formatRepeatDaysLabel(
+                                          s.effectiveRepeatDays,
+                                        ),
+                                        style: const TextStyle(fontSize: 10.5),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                            const Spacer(),
                             IconButton(
                               tooltip: 'Giao việc nhỏ trong mục này',
                               visualDensity: VisualDensity.compact,
@@ -1600,6 +1940,47 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                             fontWeight: FontWeight.w700,
                           ),
                         ),
+                        if (s.dueDate != null) ...[
+                          const SizedBox(height: 4),
+                          Builder(
+                            builder: (_) {
+                              final isOverdue = s.dueDate! <
+                                  DateTime.now().millisecondsSinceEpoch;
+                              final dueColor = isOverdue
+                                  ? const Color(0xFFDC2626)
+                                  : const Color(0xFFD97706);
+                              return Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: dueColor.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      LucideIcons.clock,
+                                      size: 11,
+                                      color: dueColor,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      'Hạn: ${DateFormatter.formatEpochDateTime(s.dueDate!)}',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: dueColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                         if (s.location.isNotEmpty) ...[
                           const SizedBox(height: 2),
                           Text(s.location, style: shadTheme.textTheme.muted),
@@ -1805,6 +2186,9 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
     ShadThemeData shadTheme,
   ) {
     final workspaceId = overview.workspace.id;
+    final currentUid = context.read<AuthProvider>().effectiveUserId;
+    final isOwner = overview.workspace.ownerUid == currentUid;
+    final canModify = isOwner || task.allowMembersEdit;
     final isDone = task.isCompleted;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final isOverdue = !isDone && task.dueDate != null && task.dueDate! < nowMs;
@@ -1826,7 +2210,9 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
         actionWidth: 74,
         showIcon: false,
         borderRadius: const BorderRadius.all(Radius.circular(8)),
-        onEdit: () => _showEditTaskDialog(context, overview, task),
+        allowDelete: canModify,
+        onEdit:
+            canModify ? () => _showEditTaskDialog(context, overview, task) : null,
         onDelete: () => _confirmDeleteTask(workspaceId, task),
         child: ColoredBox(
           color: shadTheme.colorScheme.card,
@@ -1880,6 +2266,37 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                             runSpacing: 4,
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
+                              if (!task.allowMembersEdit)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFD97706)
+                                        .withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        LucideIcons.lock,
+                                        size: 10,
+                                        color: Color(0xFFD97706),
+                                      ),
+                                      SizedBox(width: 3),
+                                      Text(
+                                        'Đã khóa',
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFFD97706),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
                               if (task.assigneeName != null &&
                                   task.assigneeName!.isNotEmpty)
                                 Text(

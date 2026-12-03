@@ -15,17 +15,25 @@ public record JoinWorkspaceRequest(
     string? Email
 );
 
+public record UpdateWorkspaceSettingsRequest(
+    string RequesterUid,
+    bool AllowMembersEditTasks
+);
+
 public record UpsertScheduleRequest(
     string Title,
     int DayOfWeek,
     string? ScheduleDate,
     bool IsRecurring,
-    string StartTime,
-    string EndTime,
+    string? StartTime,
+    string? EndTime,
     string? Location,
     string? Note,
     string? ColorHex,
-    string? CreatedByName
+    string? CreatedByName,
+    List<int>? RepeatDays = null,
+    long? DueDate = null,
+    int RemindBeforeMinutes = 10
 );
 
 public record UpsertTaskRequest(
@@ -36,7 +44,9 @@ public record UpsertTaskRequest(
     bool IsCompleted,
     long? DueDate,
     string? AssigneeUid,
-    string? AssigneeName
+    string? AssigneeName,
+    bool? AllowMembersEdit = null,
+    string? RequesterUid = null
 );
 
 public record CreateNoteRequest(
@@ -56,6 +66,7 @@ public record WorkspaceSummaryDto(
     string OwnerUid,
     string OwnerName,
     int MemberCount,
+    bool AllowMembersEditTasks,
     long CreatedAt
 );
 
@@ -75,11 +86,14 @@ public record WorkspaceScheduleDto(
     int DayOfWeek,
     string? ScheduleDate,
     bool IsRecurring,
+    List<int> RepeatDays,
     string StartTime,
     string EndTime,
     string Location,
     string Note,
     string ColorHex,
+    long? DueDate,
+    int RemindBeforeMinutes,
     string CreatedByName,
     long UpdatedAt
 );
@@ -95,6 +109,7 @@ public record WorkspaceTaskDto(
     long? DueDate,
     string? AssigneeUid,
     string? AssigneeName,
+    bool AllowMembersEdit,
     long UpdatedAt
 );
 

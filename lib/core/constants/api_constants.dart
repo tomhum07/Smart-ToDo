@@ -64,6 +64,8 @@ class ApiConstants {
       '$_base/api/workspaces/$id/members/${Uri.encodeComponent(targetUid)}?requesterUid=${Uri.encodeQueryComponent(requesterUid)}';
   static String workspaceOverviewUrl(String id) =>
       '$_base/api/workspaces/$id/overview';
+  static String workspaceSettingsUrl(String id) =>
+      '$_base/api/workspaces/$id/settings';
   static String workspaceSchedulesUrl(String id) =>
       '$_base/api/workspaces/$id/schedules';
   static String workspaceScheduleItemUrl(String id, String scheduleId) =>
@@ -72,6 +74,14 @@ class ApiConstants {
       '$_base/api/workspaces/$id/tasks';
   static String workspaceTaskItemUrl(String id, String taskId) =>
       '$_base/api/workspaces/$id/tasks/$taskId';
+  static String workspaceTaskDeleteUrl(
+    String id,
+    String taskId,
+    String? requesterUid,
+  ) =>
+      requesterUid != null && requesterUid.isNotEmpty
+          ? '$_base/api/workspaces/$id/tasks/$taskId?requesterUid=${Uri.encodeQueryComponent(requesterUid)}'
+          : '$_base/api/workspaces/$id/tasks/$taskId';
   static String workspaceTaskToggleUrl(String id, String taskId) =>
       '$_base/api/workspaces/$id/tasks/$taskId/toggle';
   static String workspaceNotesUrl(String id) =>

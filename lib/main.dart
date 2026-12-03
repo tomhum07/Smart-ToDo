@@ -16,18 +16,28 @@ import 'providers/workspace_provider.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Khởi tạo Firebase an toàn: không làm crash app khi chưa gắn google-services.json.
+  // Khởi tạo Firebase an toàn: không làm crash hoặc treo app khi chưa gắn google-services.json.
   try {
-    await Firebase.initializeApp();
+    await Firebase.initializeApp().timeout(const Duration(seconds: 5));
   } catch (e) {
     debugPrint('Firebase chưa được cấu hình: $e');
   }
 
-  // Khởi tạo dịch vụ thông báo cục bộ Android (timezone Asia/Ho_Chi_Minh).
-  await NotificationService.instance.initialize();
+  // Khởi tạo dịch vụ thông báo cục bộ Android (có timeout chống treo trên API mới).
+  try {
+    await NotificationService.instance
+        .initialize()
+        .timeout(const Duration(seconds: 4));
+  } catch (e) {
+    debugPrint('Bỏ qua timeout NotificationService: $e');
+  }
 
   final themeProvider = ThemeProvider();
-  await themeProvider.loadTheme();
+  try {
+    await themeProvider.loadTheme().timeout(const Duration(seconds: 3));
+  } catch (e) {
+    debugPrint('Bỏ qua lỗi tải theme mặc định: $e');
+  }
 
   runApp(SmartTodoApp(themeProvider: themeProvider));
 }

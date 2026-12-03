@@ -13,7 +13,7 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static const String _dbName = 'smart_todo.db';
-  static const int _dbVersion = 4;
+  static const int _dbVersion = 5;
 
   static const String tableTasks = 'tasks';
   static const String tableNotes = 'notes';
@@ -61,6 +61,23 @@ class DatabaseHelper {
       );
       await db.execute(
         'ALTER TABLE $tableSchedules ADD COLUMN is_recurring INTEGER DEFAULT 0',
+      );
+    }
+    if (oldVersion < 5) {
+      await db.execute(
+        'ALTER TABLE $tableSchedules ADD COLUMN repeat_days TEXT',
+      );
+      await db.execute(
+        'ALTER TABLE $tableSchedules ADD COLUMN due_date INTEGER',
+      );
+      await db.execute(
+        'ALTER TABLE $tableSchedules ADD COLUMN remind_before_minutes INTEGER DEFAULT 10',
+      );
+      await db.execute(
+        'ALTER TABLE $tableSchedules ADD COLUMN repeat_count INTEGER DEFAULT 1',
+      );
+      await db.execute(
+        'ALTER TABLE $tableSchedules ADD COLUMN repeat_interval_seconds INTEGER DEFAULT 60',
       );
     }
   }
@@ -113,11 +130,16 @@ class DatabaseHelper {
         day_of_week INTEGER NOT NULL,
         schedule_date TEXT,
         is_recurring INTEGER DEFAULT 0,
+        repeat_days TEXT,
         start_time TEXT NOT NULL,
         end_time TEXT NOT NULL,
         location TEXT,
         note TEXT,
         color_hex TEXT NOT NULL,
+        due_date INTEGER,
+        remind_before_minutes INTEGER DEFAULT 10,
+        repeat_count INTEGER DEFAULT 1,
+        repeat_interval_seconds INTEGER DEFAULT 60,
         updated_at INTEGER NOT NULL,
         is_deleted INTEGER DEFAULT 0,
         is_synced INTEGER DEFAULT 0

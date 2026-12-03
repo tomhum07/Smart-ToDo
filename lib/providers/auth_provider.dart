@@ -86,6 +86,38 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  /// Đăng nhập nhanh bằng tài khoản Google (Firebase Auth + lưu profile cloud).
+  Future<bool> signInWithGoogle() async {
+    _setLoading(true);
+    try {
+      final credential = await _authService.signInWithGoogle();
+      final user = credential.user;
+      if (user != null) {
+        try {
+          await _syncService
+              .saveUserProfile(
+                uid: user.uid,
+                email: user.email ?? '',
+                displayName: (user.displayName != null &&
+                        user.displayName!.trim().isNotEmpty)
+                    ? user.displayName!.trim()
+                    : (user.email?.split('@').first ?? 'Người dùng Google'),
+              )
+              .timeout(const Duration(seconds: 5));
+        } catch (e) {
+          debugPrint('Bỏ qua lỗi lưu profile cloud khi đăng nhập Google: $e');
+        }
+      }
+      _isLocalGuestMode = false;
+      return true;
+    } catch (e) {
+      _errorMessage = e.toString().replaceFirst('Exception: ', '');
+      return false;
+    } finally {
+      _setLoading(false);
+    }
+  }
+
   Future<bool> signUp({
     required String email,
     required String password,

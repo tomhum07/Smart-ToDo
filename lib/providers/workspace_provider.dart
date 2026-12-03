@@ -462,6 +462,8 @@ class WorkspaceProvider extends ChangeNotifier {
   String _computeSignature(WorkspaceOverview o) {
     final buf = StringBuffer()
       ..write(o.workspace.id)
+      ..write('|ae:')
+      ..write(o.workspace.allowMembersEditTasks)
       ..write('|m:')
       ..write(o.members.length);
     for (final m in o.members) {
@@ -469,11 +471,13 @@ class WorkspaceProvider extends ChangeNotifier {
     }
     buf.write('|s:${o.schedules.length}');
     for (final s in o.schedules) {
-      buf.write(',${s.id}:${s.updatedAt}');
+      buf.write(',${s.id}:${s.dueDate}:${s.updatedAt}');
     }
     buf.write('|t:${o.tasks.length}');
     for (final t in o.tasks) {
-      buf.write(',${t.id}:${t.isCompleted}:${t.dueDate}:${t.updatedAt}');
+      buf.write(
+        ',${t.id}:${t.isCompleted}:${t.dueDate}:${t.allowMembersEdit}:${t.updatedAt}',
+      );
     }
     buf.write('|n:${o.notes.length}');
     for (final n in o.notes) {
@@ -661,16 +665,60 @@ class WorkspaceProvider extends ChangeNotifier {
     unawaited(_broadcastWorkspacePulse(workspaceId));
   }
 
+  Future<void> updateWorkspaceSettings({
+    required String workspaceId,
+    required String requesterUid,
+    required bool allowMembersEditTasks,
+  }) async {
+    final previous = _overviewCache[workspaceId];
+    _updateCachedOverview(
+      workspaceId,
+      (cur) => cur.copyWith(
+        workspace: cur.workspace.copyWith(
+          allowMembersEditTasks: allowMembersEditTasks,
+        ),
+      ),
+    );
+    try {
+      final updatedSummary = await _api.updateWorkspaceSettings(
+        workspaceId: workspaceId,
+        requesterUid: requesterUid,
+        allowMembersEditTasks: allowMembersEditTasks,
+      );
+      _updateCachedOverview(
+        workspaceId,
+        (cur) => cur.copyWith(workspace: updatedSummary),
+      );
+      _workspaces = _workspaces
+          .map((w) => w.id == workspaceId ? updatedSummary : w)
+          .toList();
+      _broadcastWorkspacePulseInBackground(workspaceId);
+    } catch (e) {
+      if (previous != null) {
+        _overviewCache[workspaceId] = previous;
+        _overviewSignatures[workspaceId] = _computeSignature(previous);
+        if (_activeOverview?.workspace.id == workspaceId) {
+          _activeOverview = previous;
+        }
+        notifyListeners();
+      }
+      rethrow;
+    }
+  }
+
   Future<void> addSchedule({
     required String workspaceId,
     required String title,
     required DateTime date,
     bool isRecurring = false,
-    required String startTime,
-    required String endTime,
+    List<int> repeatDays = const [],
+    String startTime = '',
+    String endTime = '',
     String location = '',
     String note = '',
     String colorHex = '#DBEAFE',
+    int? dueDate,
+    int remindBeforeMinutes = 10,
     required String createdByName,
   }) async {
     final created = await _api.createSchedule(
@@ -678,14 +726,28 @@ class WorkspaceProvider extends ChangeNotifier {
       title: title,
       dayOfWeek: date.weekday,
       scheduleDate: ScheduleModel.formatIsoDate(date),
-      isRecurring: isRecurring,
+      isRecurring: isRecurring || repeatDays.isNotEmpty,
+      repeatDays: repeatDays,
       startTime: startTime,
       endTime: endTime,
       location: location,
       note: note,
       colorHex: colorHex,
+      dueDate: dueDate,
+      remindBeforeMinutes: remindBeforeMinutes,
       createdByName: createdByName,
     );
+    if (created.dueDate != null) {
+      unawaited(
+        _notifications.scheduleScheduleReminder(
+          scheduleId: 'ws_${created.id}',
+          title: created.title,
+          dueDate: created.dueDate,
+          remindBeforeMinutes: created.remindBeforeMinutes,
+          workspaceName: _activeOverview?.workspace.name ?? 'Nhóm',
+        ),
+      );
+    }
     _updateCachedOverview(workspaceId, (cur) {
       final list = [...cur.schedules, created]
         ..sort((a, b) {
@@ -703,11 +765,14 @@ class WorkspaceProvider extends ChangeNotifier {
     required String title,
     required DateTime date,
     bool isRecurring = false,
-    required String startTime,
-    required String endTime,
+    List<int> repeatDays = const [],
+    String startTime = '',
+    String endTime = '',
     String location = '',
     String note = '',
     String? colorHex,
+    int? dueDate,
+    int remindBeforeMinutes = 10,
   }) async {
     final previous = _overviewCache[workspaceId];
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -716,12 +781,16 @@ class WorkspaceProvider extends ChangeNotifier {
       title: title,
       dayOfWeek: date.weekday,
       scheduleDate: isoDate,
-      isRecurring: isRecurring,
+      isRecurring: isRecurring || repeatDays.isNotEmpty,
+      repeatDays: repeatDays,
       startTime: startTime,
       endTime: endTime,
       location: location,
       note: note,
       colorHex: colorHex ?? existing.colorHex,
+      dueDate: dueDate,
+      clearDueDate: dueDate == null,
+      remindBeforeMinutes: remindBeforeMinutes,
       updatedAt: now,
     );
 
@@ -736,6 +805,20 @@ class WorkspaceProvider extends ChangeNotifier {
       return cur.copyWith(schedules: list);
     });
 
+    if (dueDate != null) {
+      unawaited(
+        _notifications.scheduleScheduleReminder(
+          scheduleId: 'ws_${existing.id}',
+          title: title,
+          dueDate: dueDate,
+          remindBeforeMinutes: remindBeforeMinutes,
+          workspaceName: _activeOverview?.workspace.name ?? 'Nhóm',
+        ),
+      );
+    } else {
+      unawaited(_notifications.cancelScheduleReminder('ws_${existing.id}'));
+    }
+
     try {
       final updated = await _api.updateSchedule(
         workspaceId: workspaceId,
@@ -743,12 +826,15 @@ class WorkspaceProvider extends ChangeNotifier {
         title: title,
         dayOfWeek: date.weekday,
         scheduleDate: isoDate,
-        isRecurring: isRecurring,
+        isRecurring: isRecurring || repeatDays.isNotEmpty,
+        repeatDays: repeatDays,
         startTime: startTime,
         endTime: endTime,
         location: location,
         note: note,
         colorHex: colorHex ?? existing.colorHex,
+        dueDate: dueDate,
+        remindBeforeMinutes: remindBeforeMinutes,
         createdByName: existing.createdByName,
       );
       _updateCachedOverview(workspaceId, (cur) {
@@ -818,6 +904,8 @@ class WorkspaceProvider extends ChangeNotifier {
     int remindBeforeMinutes = 10,
     String? assigneeUid,
     String? assigneeName,
+    bool? allowMembersEdit,
+    String? requesterUid,
   }) async {
     final created = await _api.createTask(
       workspaceId: workspaceId,
@@ -828,6 +916,8 @@ class WorkspaceProvider extends ChangeNotifier {
       dueDate: dueDate,
       assigneeUid: assigneeUid,
       assigneeName: assigneeName,
+      allowMembersEdit: allowMembersEdit,
+      requesterUid: requesterUid ?? _currentUserUid,
     );
 
     if (dueDate != null) {
@@ -862,6 +952,8 @@ class WorkspaceProvider extends ChangeNotifier {
     int remindBeforeMinutes = 10,
     String? assigneeUid,
     String? assigneeName,
+    bool? allowMembersEdit,
+    String? requesterUid,
   }) async {
     final previous = _overviewCache[workspaceId];
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -874,6 +966,7 @@ class WorkspaceProvider extends ChangeNotifier {
       assigneeUid: assigneeUid,
       assigneeName: assigneeName,
       clearAssignee: assigneeUid == null,
+      allowMembersEdit: allowMembersEdit ?? existing.allowMembersEdit,
       updatedAt: now,
     );
 
@@ -915,6 +1008,8 @@ class WorkspaceProvider extends ChangeNotifier {
         dueDate: dueDate,
         assigneeUid: assigneeUid,
         assigneeName: assigneeName,
+        allowMembersEdit: allowMembersEdit,
+        requesterUid: requesterUid ?? _currentUserUid,
       );
       _updateCachedOverview(workspaceId, (cur) {
         final list = cur.tasks
@@ -1004,6 +1099,7 @@ class WorkspaceProvider extends ChangeNotifier {
   Future<void> deleteTask({
     required String workspaceId,
     required String taskId,
+    String? requesterUid,
   }) async {
     final previous = _overviewCache[workspaceId];
     _scheduledTaskSignatures.remove(taskId);
@@ -1020,7 +1116,11 @@ class WorkspaceProvider extends ChangeNotifier {
     );
 
     try {
-      await _api.deleteTask(workspaceId: workspaceId, taskId: taskId);
+      await _api.deleteTask(
+        workspaceId: workspaceId,
+        taskId: taskId,
+        requesterUid: requesterUid ?? _currentUserUid,
+      );
       _broadcastWorkspacePulseInBackground(workspaceId);
     } catch (e) {
       if (previous != null) {

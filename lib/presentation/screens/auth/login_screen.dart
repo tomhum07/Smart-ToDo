@@ -59,6 +59,24 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
+  Future<void> _handleGoogleLogin() async {
+    setState(() => _localValidationError = null);
+    final auth = context.read<AuthProvider>();
+    final success = await auth.signInWithGoogle();
+
+    if (!mounted) return;
+    if (success) {
+      final routeName = ModalRoute.of(context)?.settings.name;
+      if (routeName != AppRoutes.root) {
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.root,
+          (route) => false,
+        );
+      }
+    }
+  }
+
   Future<void> _showForgotPasswordDialog() async {
     final resetController = TextEditingController(
       text: _emailController.text.trim(),
@@ -276,6 +294,52 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ),
                                   )
                                 : const Text('Đăng nhập'),
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              const Expanded(child: Divider()),
+                              Padding(
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 10),
+                                child: Text(
+                                  'hoặc',
+                                  style: shadTheme.textTheme.muted
+                                      .copyWith(fontSize: 12),
+                                ),
+                              ),
+                              const Expanded(child: Divider()),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          ShadButton.outline(
+                            onPressed:
+                                auth.isLoading ? null : _handleGoogleLogin,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 20,
+                                  height: 20,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFEA4335)
+                                        .withValues(alpha: 0.14),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Text(
+                                    'G',
+                                    style: TextStyle(
+                                      color: Color(0xFFEA4335),
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                const Text('Tiếp tục với Google'),
+                              ],
+                            ),
                           ),
                           const SizedBox(height: 10),
                           ShadButton.outline(

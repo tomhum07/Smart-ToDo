@@ -69,27 +69,47 @@ class NotificationService {
           AndroidFlutterLocalNotificationsPlugin>();
 
       // Tạo kênh thông báo mức Importance.max tường minh để đảm bảo popup heads-up luôn bật.
-      await androidPlugin?.createNotificationChannel(
-        const AndroidNotificationChannel(
-          _channelId,
-          _channelName,
-          description: _channelDescription,
-          importance: Importance.max,
-          playSound: true,
-          enableVibration: true,
-          showBadge: true,
-        ),
-      );
-
-      await androidPlugin?.requestNotificationsPermission();
-      final canExact = await androidPlugin?.canScheduleExactNotifications();
-      if (canExact == false) {
-        await androidPlugin?.requestExactAlarmsPermission();
-      }
+      await androidPlugin
+          ?.createNotificationChannel(
+            const AndroidNotificationChannel(
+              _channelId,
+              _channelName,
+              description: _channelDescription,
+              importance: Importance.max,
+              playSound: true,
+              enableVibration: true,
+              showBadge: true,
+            ),
+          )
+          .timeout(const Duration(seconds: 3));
 
       _initialized = true;
+
+      // Xin quyền thông báo & báo thức chính xác ở nền (KHÔNG await chặn runApp trên Android 17 / API 37+)
+      unawaited(_requestPermissionsSafely(androidPlugin));
     } catch (e) {
       debugPrint('Không thể khởi tạo NotificationService: $e');
+    }
+  }
+
+  Future<void> _requestPermissionsSafely(
+    AndroidFlutterLocalNotificationsPlugin? androidPlugin,
+  ) async {
+    if (androidPlugin == null) return;
+    try {
+      await androidPlugin
+          .requestNotificationsPermission()
+          .timeout(const Duration(seconds: 5), onTimeout: () => null);
+      final canExact = await androidPlugin
+          .canScheduleExactNotifications()
+          .timeout(const Duration(seconds: 3), onTimeout: () => null);
+      if (canExact == false) {
+        await androidPlugin
+            .requestExactAlarmsPermission()
+            .timeout(const Duration(seconds: 5), onTimeout: () => null);
+      }
+    } catch (e) {
+      debugPrint('Bỏ qua lỗi xin quyền thông báo: $e');
     }
   }
 
@@ -250,6 +270,71 @@ class NotificationService {
   /// Hủy thông báo của 1 công việc nhóm.
   Future<void> cancelWorkspaceTaskReminder(String taskId) =>
       cancelTaskReminder('ws_$taskId');
+
+  /// Đặt lịch thông báo hạn chót cho Mục lớn (Cá nhân hoặc Nhóm).
+  Future<void> scheduleScheduleReminder({
+    required String scheduleId,
+    required String title,
+    required int? dueDate,
+    int remindBeforeMinutes = 10,
+    int repeatCount = 1,
+    int repeatIntervalSeconds = 60,
+    String? workspaceName,
+  }) async {
+    if (!_initialized) {
+      await initialize();
+    }
+    if (!_initialized) return;
+
+    final key = 'sched_$scheduleId';
+    await cancelTaskReminder(key);
+
+    if (!_isEnabled || dueDate == null) return;
+
+    final now = DateTime.now();
+    final dueDateTime = DateTime.fromMillisecondsSinceEpoch(dueDate);
+    if (!dueDateTime.isAfter(now)) return;
+
+    final prefix =
+        workspaceName != null && workspaceName.isNotEmpty ? '[$workspaceName] ' : '';
+
+    if (remindBeforeMinutes <= 0) {
+      await _scheduleSingle(
+        id: _notificationIdFor(key, 0),
+        title: '${prefix}Đến hạn mục lớn: $title',
+        body: 'Đã đến hạn chót cho mục lớn "$title".',
+        scheduledTime: dueDateTime,
+        payload: key,
+      );
+      return;
+    }
+
+    final firstTime =
+        dueDateTime.subtract(Duration(minutes: remindBeforeMinutes));
+    final effectiveFirst = firstTime.isAfter(now) ? firstTime : dueDateTime;
+    final totalCount = repeatCount.clamp(1, maxRepeatOccurrences);
+    final interval = repeatIntervalSeconds > 0 ? repeatIntervalSeconds : 60;
+
+    for (var i = 0; i < totalCount; i++) {
+      final scheduledTime = i == 0
+          ? effectiveFirst
+          : effectiveFirst.add(Duration(seconds: interval * i));
+      if (!scheduledTime.isAfter(now)) continue;
+      await _scheduleSingle(
+        id: _notificationIdFor(key, i),
+        title: i == 0
+            ? '${prefix}Sắp đến hạn mục lớn: $title'
+            : '${prefix}Nhắc lại (${i + 1}/$totalCount): $title',
+        body: 'Mục lớn "$title" sắp đến hạn chót.',
+        scheduledTime: scheduledTime,
+        payload: key,
+      );
+    }
+  }
+
+  /// Hủy thông báo của 1 Mục lớn.
+  Future<void> cancelScheduleReminder(String scheduleId) =>
+      cancelTaskReminder('sched_$scheduleId');
 
   /// Thông báo ngay khi có thành viên vừa giao việc nhóm mới cho người dùng hiện tại.
   Future<void> showWorkspaceTaskAssignedNotification(
