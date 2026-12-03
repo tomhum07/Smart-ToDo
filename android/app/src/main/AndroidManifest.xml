@@ -38,6 +38,10 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Dùng Skia để tránh lỗi màn hình đen do Impeller OpenGLES trên máy ảo Android 17 (API 37) -->
+        <meta-data
+            android:name="io.flutter.embedding.android.EnableImpeller"
+            android:value="false" />
 
         <!-- Receivers bắt buộc cho flutter_local_notifications hẹn giờ chính xác trên Android -->
         <receiver

@@ -1,8 +1,11 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
-/// Dịch vụ xác thực người dùng qua Firebase Authentication (Email/Password, Quên & Đổi mật khẩu).
+/// Dịch vụ xác thực người dùng qua Firebase Authentication (Email/Password, Google Sign-In, Quên & Đổi mật khẩu).
 class FirebaseAuthService {
+  static bool _googleSignInInitialized = false;
+
   bool get isFirebaseReady => Firebase.apps.isNotEmpty;
 
   FirebaseAuth get _auth => FirebaseAuth.instance;
@@ -83,8 +86,58 @@ class FirebaseAuthService {
     }
   }
 
+  /// Đăng nhập bằng tài khoản Google (google_sign_in v7 + Firebase Auth).
+  Future<UserCredential> signInWithGoogle() async {
+    _ensureReady();
+    try {
+      final googleSignIn = GoogleSignIn.instance;
+      if (!_googleSignInInitialized) {
+        await googleSignIn.initialize();
+        _googleSignInInitialized = true;
+      }
+
+      final account = await googleSignIn.authenticate();
+      final idToken = account.authentication.idToken;
+      if (idToken == null || idToken.isEmpty) {
+        throw Exception(
+          'Không lấy được Google ID Token. Hãy bật Google Sign-In và thêm SHA-1 trên Firebase Console.',
+        );
+      }
+
+      String? accessToken;
+      try {
+        final authz = await account.authorizationClient.authorizationForScopes(
+          const ['email', 'profile'],
+        );
+        accessToken = authz?.accessToken;
+      } catch (_) {
+        // Firebase Auth chỉ cần idToken là đủ xác thực trên Android
+      }
+
+      final credential = GoogleAuthProvider.credential(
+        idToken: idToken,
+        accessToken: accessToken,
+      );
+      return await _auth.signInWithCredential(credential);
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        throw Exception('Bạn đã hủy đăng nhập bằng Google.');
+      }
+      throw Exception(
+        'Đăng nhập Google thất bại (${e.code.name}): ${e.description ?? 'Hãy kiểm tra SHA-1 & google-services.json trên Firebase.'}',
+      );
+    } on FirebaseAuthException catch (e) {
+      throw Exception(_mapErrorCode(e.code));
+    }
+  }
+
   Future<void> signOut() async {
     if (!isFirebaseReady) return;
+    try {
+      if (_googleSignInInitialized) {
+        await GoogleSignIn.instance.signOut();
+      }
+    } catch (_) {}
     await _auth.signOut();
   }
 

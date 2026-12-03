@@ -195,6 +195,29 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
     }
 
     /// <summary>
+    /// Cập nhật cài đặt phân quyền nhóm (chỉ Nhóm trưởng): cho phép/khóa thành viên sửa & xóa việc.
+    /// </summary>
+    [HttpPatch("{id}/settings")]
+    public async Task<ActionResult<WorkspaceSummaryDto>> UpdateSettings(
+        string id,
+        [FromBody] UpdateWorkspaceSettingsRequest req)
+    {
+        var workspace = await db.Workspaces
+            .Include(w => w.Members)
+            .FirstOrDefaultAsync(w => w.Id == id);
+
+        if (workspace is null)
+            return NotFound(new { message = "Workspace không tồn tại." });
+
+        if (workspace.OwnerUid != req.RequesterUid)
+            return StatusCode(403, new { message = "Chỉ nhóm trưởng mới có quyền thay đổi cài đặt nhóm." });
+
+        workspace.AllowMembersEditTasks = req.AllowMembersEditTasks;
+        await db.SaveChangesAsync();
+        return Ok(ToSummary(workspace));
+    }
+
+    /// <summary>
     /// Tải toàn bộ dữ liệu 1 Workspace (Members, Schedules, Tasks, Notes) trong 1 request.
     /// </summary>
     [HttpGet("{id}/overview")]
@@ -245,18 +268,22 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
         if (!await db.Workspaces.AnyAsync(w => w.Id == id))
             return NotFound(new { message = "Workspace không tồn tại." });
 
+        var encodedRepeat = EncodeRepeatDays(req.RepeatDays);
         var schedule = new WorkspaceSchedule
         {
             WorkspaceId = id,
             Title = req.Title.Trim(),
             DayOfWeek = req.DayOfWeek,
             ScheduleDate = req.ScheduleDate,
-            IsRecurring = req.IsRecurring,
-            StartTime = req.StartTime,
-            EndTime = req.EndTime,
+            IsRecurring = req.IsRecurring || !string.IsNullOrEmpty(encodedRepeat),
+            RepeatDays = encodedRepeat,
+            StartTime = (req.StartTime ?? string.Empty).Trim(),
+            EndTime = (req.EndTime ?? string.Empty).Trim(),
             Location = (req.Location ?? string.Empty).Trim(),
             Note = (req.Note ?? string.Empty).Trim(),
             ColorHex = string.IsNullOrWhiteSpace(req.ColorHex) ? "#DBEAFE" : req.ColorHex,
+            DueDate = req.DueDate,
+            RemindBeforeMinutes = req.RemindBeforeMinutes,
             CreatedByName = (req.CreatedByName ?? string.Empty).Trim(),
             UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
@@ -276,15 +303,19 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
             .FirstOrDefaultAsync(s => s.Id == scheduleId && s.WorkspaceId == id);
         if (schedule is null) return NotFound();
 
+        var encodedRepeat = EncodeRepeatDays(req.RepeatDays);
         schedule.Title = req.Title.Trim();
         schedule.DayOfWeek = req.DayOfWeek;
         schedule.ScheduleDate = req.ScheduleDate;
-        schedule.IsRecurring = req.IsRecurring;
-        schedule.StartTime = req.StartTime;
-        schedule.EndTime = req.EndTime;
+        schedule.IsRecurring = req.IsRecurring || !string.IsNullOrEmpty(encodedRepeat);
+        schedule.RepeatDays = encodedRepeat;
+        schedule.StartTime = (req.StartTime ?? string.Empty).Trim();
+        schedule.EndTime = (req.EndTime ?? string.Empty).Trim();
         schedule.Location = (req.Location ?? string.Empty).Trim();
         schedule.Note = (req.Note ?? string.Empty).Trim();
         if (!string.IsNullOrWhiteSpace(req.ColorHex)) schedule.ColorHex = req.ColorHex;
+        schedule.DueDate = req.DueDate;
+        schedule.RemindBeforeMinutes = req.RemindBeforeMinutes;
         schedule.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await db.SaveChangesAsync();
@@ -310,8 +341,15 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
         string id,
         [FromBody] UpsertTaskRequest req)
     {
-        if (!await db.Workspaces.AnyAsync(w => w.Id == id))
+        var workspace = await db.Workspaces.FirstOrDefaultAsync(w => w.Id == id);
+        if (workspace is null)
             return NotFound(new { message = "Workspace không tồn tại." });
+
+        var isOwner = !string.IsNullOrWhiteSpace(req.RequesterUid) &&
+                      workspace.OwnerUid == req.RequesterUid;
+        var allowMembersEdit = isOwner && req.AllowMembersEdit.HasValue
+            ? req.AllowMembersEdit.Value
+            : workspace.AllowMembersEditTasks;
 
         var task = new WorkspaceTask
         {
@@ -324,6 +362,7 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
             DueDate = req.DueDate,
             AssigneeUid = req.AssigneeUid,
             AssigneeName = req.AssigneeName,
+            AllowMembersEdit = allowMembersEdit,
             UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
         };
 
@@ -338,9 +377,22 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
         string taskId,
         [FromBody] UpsertTaskRequest req)
     {
+        var workspace = await db.Workspaces.FirstOrDefaultAsync(w => w.Id == id);
+        if (workspace is null) return NotFound();
+
         var task = await db.WorkspaceTasks
             .FirstOrDefaultAsync(t => t.Id == taskId && t.WorkspaceId == id);
         if (task is null) return NotFound();
+
+        var isOwner = !string.IsNullOrWhiteSpace(req.RequesterUid) &&
+                      workspace.OwnerUid == req.RequesterUid;
+        if (!task.AllowMembersEdit && !isOwner)
+        {
+            return StatusCode(403, new
+            {
+                message = "Công việc này đã bị nhóm trưởng khóa chỉnh sửa."
+            });
+        }
 
         task.ScheduleId = string.IsNullOrWhiteSpace(req.ScheduleId) ? null : req.ScheduleId;
         task.Title = req.Title.Trim();
@@ -350,6 +402,10 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
         task.DueDate = req.DueDate;
         task.AssigneeUid = req.AssigneeUid;
         task.AssigneeName = req.AssigneeName;
+        if (isOwner && req.AllowMembersEdit.HasValue)
+        {
+            task.AllowMembersEdit = req.AllowMembersEdit.Value;
+        }
         task.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await db.SaveChangesAsync();
@@ -370,11 +426,27 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
     }
 
     [HttpDelete("{id}/tasks/{taskId}")]
-    public async Task<IActionResult> DeleteTask(string id, string taskId)
+    public async Task<IActionResult> DeleteTask(
+        string id,
+        string taskId,
+        [FromQuery] string? requesterUid = null)
     {
+        var workspace = await db.Workspaces.FirstOrDefaultAsync(w => w.Id == id);
+        if (workspace is null) return NotFound();
+
         var task = await db.WorkspaceTasks
             .FirstOrDefaultAsync(t => t.Id == taskId && t.WorkspaceId == id);
         if (task is null) return NotFound();
+
+        var isOwner = !string.IsNullOrWhiteSpace(requesterUid) &&
+                      workspace.OwnerUid == requesterUid;
+        if (!task.AllowMembersEdit && !isOwner)
+        {
+            return StatusCode(403, new
+            {
+                message = "Công việc này đã bị nhóm trưởng khóa xóa."
+            });
+        }
 
         db.WorkspaceTasks.Remove(task);
         await db.SaveChangesAsync();
@@ -471,15 +543,39 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
 
     private static WorkspaceSummaryDto ToSummary(Workspace w) => new(
         w.Id, w.Name, w.Description, w.InviteCode, w.OwnerUid, w.OwnerName,
-        w.Members.Count, w.CreatedAt);
+        w.Members.Count, w.AllowMembersEditTasks, w.CreatedAt);
 
     private static WorkspaceScheduleDto ToScheduleDto(WorkspaceSchedule s) => new(
         s.Id, s.WorkspaceId, s.Title, s.DayOfWeek, s.ScheduleDate, s.IsRecurring,
-        s.StartTime, s.EndTime, s.Location, s.Note, s.ColorHex, s.CreatedByName, s.UpdatedAt);
+        ParseRepeatDays(s.RepeatDays, s.IsRecurring, s.DayOfWeek),
+        s.StartTime, s.EndTime, s.Location, s.Note, s.ColorHex,
+        s.DueDate, s.RemindBeforeMinutes, s.CreatedByName, s.UpdatedAt);
 
     private static WorkspaceTaskDto ToTaskDto(WorkspaceTask t) => new(
         t.Id, t.WorkspaceId, t.ScheduleId, t.Title, t.Description, t.Priority,
-        t.IsCompleted, t.DueDate, t.AssigneeUid, t.AssigneeName, t.UpdatedAt);
+        t.IsCompleted, t.DueDate, t.AssigneeUid, t.AssigneeName,
+        t.AllowMembersEdit, t.UpdatedAt);
+
+    private static string EncodeRepeatDays(List<int>? days)
+    {
+        if (days is null || days.Count == 0) return string.Empty;
+        return string.Join(",", days.Where(d => d is >= 1 and <= 7).Distinct().OrderBy(d => d));
+    }
+
+    private static List<int> ParseRepeatDays(string? raw, bool isRecurring, int dayOfWeek)
+    {
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            var parsed = raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(p => int.TryParse(p.Trim(), out var v) ? v : 0)
+                .Where(v => v is >= 1 and <= 7)
+                .Distinct()
+                .OrderBy(v => v)
+                .ToList();
+            if (parsed.Count > 0) return parsed;
+        }
+        return isRecurring && dayOfWeek is >= 1 and <= 7 ? [dayOfWeek] : [];
+    }
 
     private static WorkspaceNoteDto ToNoteDto(WorkspaceNote n) => new(
         n.Id, n.WorkspaceId, n.ScheduleDate, n.Title, n.Content,

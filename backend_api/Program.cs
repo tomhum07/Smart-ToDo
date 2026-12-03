@@ -115,20 +115,27 @@ using (var scope = app.Services.CreateScope())
             );
             ALTER TABLE "WorkspaceNotes"
                 ADD COLUMN IF NOT EXISTS "ImageUrlsJson" text NOT NULL DEFAULT '[]';
+            ALTER TABLE "Workspaces"
+                ADD COLUMN IF NOT EXISTS "AllowMembersEditTasks" boolean NOT NULL DEFAULT TRUE;
+            ALTER TABLE "WorkspaceTasks"
+                ADD COLUMN IF NOT EXISTS "AllowMembersEdit" boolean NOT NULL DEFAULT TRUE;
+            ALTER TABLE "WorkspaceSchedules"
+                ADD COLUMN IF NOT EXISTS "RepeatDays" character varying(32) NOT NULL DEFAULT '';
+            ALTER TABLE "WorkspaceSchedules"
+                ADD COLUMN IF NOT EXISTS "DueDate" bigint;
+            ALTER TABLE "WorkspaceSchedules"
+                ADD COLUMN IF NOT EXISTS "RemindBeforeMinutes" integer NOT NULL DEFAULT 10;
         """);
     }
     else
     {
         db.Database.EnsureCreated();
-        try
-        {
-            db.Database.ExecuteSqlRaw(
-                """ALTER TABLE "WorkspaceNotes" ADD COLUMN "ImageUrlsJson" TEXT NOT NULL DEFAULT '[]';""");
-        }
-        catch
-        {
-            // Cột đã tồn tại trên SQLite local
-        }
+        EnsureSqliteColumn(db, "WorkspaceNotes", "ImageUrlsJson", "TEXT NOT NULL DEFAULT '[]'");
+        EnsureSqliteColumn(db, "Workspaces", "AllowMembersEditTasks", "INTEGER NOT NULL DEFAULT 1");
+        EnsureSqliteColumn(db, "WorkspaceTasks", "AllowMembersEdit", "INTEGER NOT NULL DEFAULT 1");
+        EnsureSqliteColumn(db, "WorkspaceSchedules", "RepeatDays", "TEXT NOT NULL DEFAULT ''");
+        EnsureSqliteColumn(db, "WorkspaceSchedules", "DueDate", "INTEGER");
+        EnsureSqliteColumn(db, "WorkspaceSchedules", "RemindBeforeMinutes", "INTEGER NOT NULL DEFAULT 10");
     }
 }
 
@@ -141,6 +148,38 @@ app.MapControllers();
 app.MapGet("/", () => Results.Redirect("/swagger"));
 
 app.Run();
+
+/// <summary>
+/// Kiểm tra PRAGMA table_info trên SQLite trước khi thêm cột để tránh in log lỗi đỏ duplicate column.
+/// </summary>
+static void EnsureSqliteColumn(AppDbContext db, string tableName, string columnName, string columnDef)
+{
+    var conn = db.Database.GetDbConnection();
+    var shouldClose = conn.State != System.Data.ConnectionState.Open;
+    if (shouldClose) conn.Open();
+    try
+    {
+        using var checkCmd = conn.CreateCommand();
+        checkCmd.CommandText = $"PRAGMA table_info(\"{tableName}\");";
+        using var reader = checkCmd.ExecuteReader();
+        while (reader.Read())
+        {
+            if (string.Equals(reader["name"]?.ToString(), columnName, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+        reader.Close();
+
+        using var alterCmd = conn.CreateCommand();
+        alterCmd.CommandText = $"ALTER TABLE \"{tableName}\" ADD COLUMN \"{columnName}\" {columnDef};";
+        alterCmd.ExecuteNonQuery();
+    }
+    finally
+    {
+        if (shouldClose) conn.Close();
+    }
+}
 
 static string BuildNpgsqlConnectionString(string raw)
 {

@@ -155,9 +155,21 @@ class ScheduleDetailScreen extends StatelessWidget {
                     const SizedBox(width: 8),
                     ShadBadge.secondary(
                       child: Text(
-                        '${DateFormatter.dayOfWeekLabel(schedule.dayOfWeek)} • ${schedule.startTime} - ${schedule.endTime}',
+                        schedule.hasTimeRange
+                            ? '${DateFormatter.dayOfWeekLabel(schedule.dayOfWeek)} • ${schedule.startTime} - ${schedule.endTime}'
+                            : DateFormatter.dayOfWeekLabel(schedule.dayOfWeek),
                       ),
                     ),
+                    if (schedule.hasRepeatDays) ...[
+                      const SizedBox(width: 6),
+                      ShadBadge.outline(
+                        child: Text(
+                          ScheduleModel.formatRepeatDaysLabel(
+                            schedule.effectiveRepeatDays,
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: 10),

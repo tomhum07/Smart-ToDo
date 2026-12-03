@@ -26,6 +26,11 @@ public class Workspace
     [Required, MaxLength(120)]
     public string OwnerName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Mặc định có cho phép thành viên thường sửa/xóa công việc trong nhóm hay không (chỉ Nhóm trưởng đổi được).
+    /// </summary>
+    public bool AllowMembersEditTasks { get; set; } = true;
+
     public long CreatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     public List<WorkspaceMember> Members { get; set; } = [];
@@ -85,11 +90,14 @@ public class WorkspaceSchedule
 
     public bool IsRecurring { get; set; } = false;
 
-    [Required, MaxLength(10)]
-    public string StartTime { get; set; } = "07:30";
+    [MaxLength(32)]
+    public string RepeatDays { get; set; } = string.Empty; // VD: "1,3,5"
 
-    [Required, MaxLength(10)]
-    public string EndTime { get; set; } = "09:30";
+    [MaxLength(10)]
+    public string StartTime { get; set; } = string.Empty;
+
+    [MaxLength(10)]
+    public string EndTime { get; set; } = string.Empty;
 
     [MaxLength(200)]
     public string Location { get; set; } = string.Empty;
@@ -99,6 +107,9 @@ public class WorkspaceSchedule
 
     [MaxLength(16)]
     public string ColorHex { get; set; } = "#DBEAFE";
+
+    public long? DueDate { get; set; }
+    public int RemindBeforeMinutes { get; set; } = 10;
 
     [MaxLength(120)]
     public string CreatedByName { get; set; } = string.Empty;
@@ -140,6 +151,11 @@ public class WorkspaceTask
 
     [MaxLength(120)]
     public string? AssigneeName { get; set; }
+
+    /// <summary>
+    /// Cho phép thành viên khác sửa/xóa công việc này hay không (false = chỉ Nhóm trưởng).
+    /// </summary>
+    public bool AllowMembersEdit { get; set; } = true;
 
     public long UpdatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 }

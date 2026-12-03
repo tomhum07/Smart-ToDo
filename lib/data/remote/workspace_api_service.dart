@@ -113,6 +113,28 @@ class WorkspaceApiService {
     _throwIfError(res, 'Không thể mời thành viên ra khỏi nhóm');
   }
 
+  Future<WorkspaceSummary> updateWorkspaceSettings({
+    required String workspaceId,
+    required String requesterUid,
+    required bool allowMembersEditTasks,
+  }) async {
+    _ensureConfigured();
+    final res = await _client
+        .patch(
+          Uri.parse(ApiConstants.workspaceSettingsUrl(workspaceId)),
+          headers: _jsonHeaders,
+          body: jsonEncode({
+            'requesterUid': requesterUid,
+            'allowMembersEditTasks': allowMembersEditTasks,
+          }),
+        )
+        .timeout(_timeout);
+    _throwIfError(res, 'Cập nhật cài đặt nhóm thất bại');
+    return WorkspaceSummary.fromJson(
+      jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>,
+    );
+  }
+
   Future<WorkspaceOverview> getOverview(String workspaceId) async {
     _ensureConfigured();
     final res = await _client
@@ -130,11 +152,14 @@ class WorkspaceApiService {
     required int dayOfWeek,
     String? scheduleDate,
     bool isRecurring = false,
-    required String startTime,
-    required String endTime,
+    List<int> repeatDays = const [],
+    String startTime = '',
+    String endTime = '',
     String location = '',
     String note = '',
     String colorHex = '#DBEAFE',
+    int? dueDate,
+    int remindBeforeMinutes = 10,
     String createdByName = '',
   }) async {
     _ensureConfigured();
@@ -146,12 +171,15 @@ class WorkspaceApiService {
             'title': title,
             'dayOfWeek': dayOfWeek,
             'scheduleDate': scheduleDate,
-            'isRecurring': isRecurring,
+            'isRecurring': isRecurring || repeatDays.isNotEmpty,
+            'repeatDays': repeatDays,
             'startTime': startTime,
             'endTime': endTime,
             'location': location,
             'note': note,
             'colorHex': colorHex,
+            'dueDate': dueDate,
+            'remindBeforeMinutes': remindBeforeMinutes,
             'createdByName': createdByName,
           }),
         )
@@ -169,11 +197,14 @@ class WorkspaceApiService {
     required int dayOfWeek,
     String? scheduleDate,
     bool isRecurring = false,
-    required String startTime,
-    required String endTime,
+    List<int> repeatDays = const [],
+    String startTime = '',
+    String endTime = '',
     String location = '',
     String note = '',
     String colorHex = '#DBEAFE',
+    int? dueDate,
+    int remindBeforeMinutes = 10,
     String createdByName = '',
   }) async {
     _ensureConfigured();
@@ -187,12 +218,15 @@ class WorkspaceApiService {
             'title': title,
             'dayOfWeek': dayOfWeek,
             'scheduleDate': scheduleDate,
-            'isRecurring': isRecurring,
+            'isRecurring': isRecurring || repeatDays.isNotEmpty,
+            'repeatDays': repeatDays,
             'startTime': startTime,
             'endTime': endTime,
             'location': location,
             'note': note,
             'colorHex': colorHex,
+            'dueDate': dueDate,
+            'remindBeforeMinutes': remindBeforeMinutes,
             'createdByName': createdByName,
           }),
         )
@@ -225,6 +259,8 @@ class WorkspaceApiService {
     int? dueDate,
     String? assigneeUid,
     String? assigneeName,
+    bool? allowMembersEdit,
+    String? requesterUid,
   }) async {
     _ensureConfigured();
     final res = await _client
@@ -240,6 +276,8 @@ class WorkspaceApiService {
             'dueDate': dueDate,
             'assigneeUid': assigneeUid,
             'assigneeName': assigneeName,
+            if (allowMembersEdit != null) 'allowMembersEdit': allowMembersEdit,
+            if (requesterUid != null) 'requesterUid': requesterUid,
           }),
         )
         .timeout(_timeout);
@@ -260,6 +298,8 @@ class WorkspaceApiService {
     int? dueDate,
     String? assigneeUid,
     String? assigneeName,
+    bool? allowMembersEdit,
+    String? requesterUid,
   }) async {
     _ensureConfigured();
     final res = await _client
@@ -275,6 +315,8 @@ class WorkspaceApiService {
             'dueDate': dueDate,
             'assigneeUid': assigneeUid,
             'assigneeName': assigneeName,
+            if (allowMembersEdit != null) 'allowMembersEdit': allowMembersEdit,
+            if (requesterUid != null) 'requesterUid': requesterUid,
           }),
         )
         .timeout(_timeout);
@@ -303,11 +345,18 @@ class WorkspaceApiService {
   Future<void> deleteTask({
     required String workspaceId,
     required String taskId,
+    String? requesterUid,
   }) async {
     _ensureConfigured();
     final res = await _client
         .delete(
-          Uri.parse(ApiConstants.workspaceTaskItemUrl(workspaceId, taskId)),
+          Uri.parse(
+            ApiConstants.workspaceTaskDeleteUrl(
+              workspaceId,
+              taskId,
+              requesterUid,
+            ),
+          ),
         )
         .timeout(_timeout);
     _throwIfError(res, 'Xóa công việc nhóm thất bại');

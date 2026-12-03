@@ -1057,20 +1057,37 @@ class _ScheduleParentCard extends StatelessWidget {
                         children: [
                           Row(
                             children: [
-                              ShadBadge.secondary(
-                                child: Text(
-                                  '${schedule.startTime} - ${schedule.endTime}',
+                              Expanded(
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    if (schedule.hasTimeRange)
+                                      ShadBadge.secondary(
+                                        child: Text(
+                                          '${schedule.startTime} - ${schedule.endTime}',
+                                        ),
+                                      ),
+                                    ShadBadge.outline(
+                                      child: Text(
+                                        childTasks.isEmpty
+                                            ? '0 việc nhỏ'
+                                            : '$completed/${childTasks.length} việc',
+                                      ),
+                                    ),
+                                    if (schedule.hasRepeatDays)
+                                      ShadBadge.outline(
+                                        child: Text(
+                                          ScheduleModel.formatRepeatDaysLabel(
+                                            schedule.effectiveRepeatDays,
+                                          ),
+                                          style: const TextStyle(fontSize: 10.5),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              ShadBadge.outline(
-                                child: Text(
-                                  childTasks.isEmpty
-                                      ? '0 việc nhỏ'
-                                      : '$completed/${childTasks.length} việc',
-                                ),
-                              ),
-                              const Spacer(),
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 onPressed: onToggleExpand,
@@ -1090,6 +1107,48 @@ class _ScheduleParentCard extends StatelessWidget {
                               fontWeight: FontWeight.w700,
                             ),
                           ),
+                          if (schedule.dueDate != null) ...[
+                            const SizedBox(height: 4),
+                            Builder(
+                              builder: (_) {
+                                final nowMs =
+                                    DateTime.now().millisecondsSinceEpoch;
+                                final isOverdue = schedule.dueDate! < nowMs;
+                                final dueColor = isOverdue
+                                    ? const Color(0xFFDC2626)
+                                    : const Color(0xFFD97706);
+                                return Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: dueColor.withValues(alpha: 0.12),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        LucideIcons.clock,
+                                        size: 11,
+                                        color: dueColor,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        'Hạn: ${DateFormatter.formatEpochDateTime(schedule.dueDate!)}',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: dueColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
                           if (schedule.location.isNotEmpty) ...[
                             const SizedBox(height: 3),
                             Row(
