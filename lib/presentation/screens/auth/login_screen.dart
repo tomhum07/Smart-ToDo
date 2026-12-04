@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -311,43 +314,45 @@ class _LoginScreenState extends State<LoginScreen> {
                               const Expanded(child: Divider()),
                             ],
                           ),
-                          const SizedBox(height: 12),
-                          ShadButton.outline(
-                            onPressed:
-                                auth.isLoading ? null : _handleGoogleLogin,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 20,
-                                  height: 20,
-                                  alignment: Alignment.center,
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFFEA4335)
-                                        .withValues(alpha: 0.14),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Text(
-                                    'G',
-                                    style: TextStyle(
-                                      color: Color(0xFFEA4335),
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 13,
-                                    ),
+                          const SizedBox(height: 14),
+                          _GoogleSignInPillButton(
+                            isLoading: auth.isLoading,
+                            accountName: auth.lastGoogleName,
+                            accountEmail: auth.lastGoogleEmail,
+                            photoUrl: auth.lastGooglePhotoUrl,
+                            onTap: _handleGoogleLogin,
+                          ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 4,
+                            runSpacing: 2,
+                            children: [
+                              Text(
+                                'Chưa có tài khoản?',
+                                style: shadTheme.textTheme.muted.copyWith(
+                                  fontSize: 13,
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: () {
+                                  auth.clearError();
+                                  Navigator.pushNamed(
+                                    context,
+                                    AppRoutes.register,
+                                  );
+                                },
+                                child: Text(
+                                  'Đăng ký tài khoản mới',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: shadTheme.colorScheme.primary,
                                   ),
                                 ),
-                                const SizedBox(width: 8),
-                                const Text('Tiếp tục với Google'),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                          ShadButton.outline(
-                            onPressed: () {
-                              auth.clearError();
-                              Navigator.pushNamed(context, AppRoutes.register);
-                            },
-                            child: const Text('Tạo tài khoản mới'),
+                              ),
+                            ],
                           ),
                           if (!auth.isFirebaseReady) ...[
                             const SizedBox(height: 10),
@@ -371,4 +376,221 @@ class _LoginScreenState extends State<LoginScreen> {
       ),
     );
   }
+}
+
+/// Nút đăng nhập Google dạng viên thuốc (pill) chuẩn Google Identity:
+/// - Nếu đã có tài khoản Google trước đó: hiện Avatar + "Đăng nhập với tên ..." + email ⌄ + Logo G 4 màu.
+/// - Nếu lần đầu: hiện "Tiếp tục với Google" + Logo G 4 màu cân đối.
+class _GoogleSignInPillButton extends StatelessWidget {
+  final bool isLoading;
+  final String? accountName;
+  final String? accountEmail;
+  final String? photoUrl;
+  final VoidCallback onTap;
+
+  const _GoogleSignInPillButton({
+    required this.isLoading,
+    required this.accountName,
+    required this.accountEmail,
+    required this.photoUrl,
+    required this.onTap,
+  });
+
+  String get _shortName {
+    final raw = (accountName ?? '').trim();
+    if (raw.isEmpty) return '';
+    return raw.split(RegExp(r'\s+')).first;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shadTheme = ShadTheme.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasAccount = accountEmail != null && accountEmail!.isNotEmpty;
+
+    final bgColor = isDark ? const Color(0xFF131316) : Colors.white;
+    final borderColor =
+        isDark ? shadTheme.colorScheme.border : const Color(0xFFDADCE0);
+
+    return Material(
+      color: bgColor,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        onTap: isLoading ? null : onTap,
+        customBorder: const StadiumBorder(),
+        child: Container(
+          height: hasAccount ? 50 : 44,
+          padding: EdgeInsets.symmetric(horizontal: hasAccount ? 12 : 16),
+          decoration: ShapeDecoration(
+            shape: StadiumBorder(
+              side: BorderSide(color: borderColor, width: 1),
+            ),
+          ),
+          child: hasAccount
+              ? Row(
+                  children: [
+                    _buildAvatar(shadTheme),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _shortName.isNotEmpty
+                                ? 'Đăng nhập với tên $_shortName'
+                                : 'Đăng nhập bằng Google',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: shadTheme.textTheme.small.copyWith(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  accountEmail!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: shadTheme.textTheme.muted.copyWith(
+                                    fontSize: 11.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                LucideIcons.chevronDown,
+                                size: 12,
+                                color: shadTheme.colorScheme.mutedForeground,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    const _GoogleGLogo(size: 20),
+                  ],
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const _GoogleGLogo(size: 19),
+                    const SizedBox(width: 10),
+                    Text(
+                      'Tiếp tục với Google',
+                      style: shadTheme.textTheme.small.copyWith(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAvatar(ShadThemeData shadTheme) {
+    final initial = (_shortName.isNotEmpty
+            ? _shortName[0]
+            : (accountEmail?.isNotEmpty == true ? accountEmail![0] : 'G'))
+        .toUpperCase();
+
+    if (photoUrl != null && photoUrl!.isNotEmpty) {
+      return ClipOval(
+        child: CachedNetworkImage(
+          imageUrl: photoUrl!,
+          width: 30,
+          height: 30,
+          fit: BoxFit.cover,
+          errorWidget: (_, _, _) => _fallbackAvatar(initial, shadTheme),
+        ),
+      );
+    }
+    return _fallbackAvatar(initial, shadTheme);
+  }
+
+  Widget _fallbackAvatar(String initial, ShadThemeData shadTheme) {
+    return CircleAvatar(
+      radius: 15,
+      backgroundColor: shadTheme.colorScheme.primary.withValues(alpha: 0.18),
+      child: Text(
+        initial,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          color: shadTheme.colorScheme.primary,
+        ),
+      ),
+    );
+  }
+}
+
+/// Logo chữ "G" 4 màu chuẩn Google vẽ vector sắc nét (không cần asset ảnh ngoài).
+class _GoogleGLogo extends StatelessWidget {
+  final double size;
+
+  const _GoogleGLogo({this.size = 20});
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _GoogleGPainter(),
+    );
+  }
+}
+
+class _GoogleGPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final strokeWidth = size.width * 0.21;
+    final rect = Rect.fromLTWH(
+      strokeWidth / 2,
+      strokeWidth / 2,
+      size.width - strokeWidth,
+      size.height - strokeWidth,
+    );
+
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.butt;
+
+    // Đỏ (trên)
+    paint.color = const Color(0xFFEA4335);
+    canvas.drawArc(rect, -math.pi * 0.78, math.pi * 0.56, false, paint);
+
+    // Vàng (trái)
+    paint.color = const Color(0xFFFBBC05);
+    canvas.drawArc(rect, math.pi * 0.78, math.pi * 0.44, false, paint);
+
+    // Xanh lá (dưới)
+    paint.color = const Color(0xFF34A853);
+    canvas.drawArc(rect, math.pi * 0.16, math.pi * 0.62, false, paint);
+
+    // Xanh dương (phải + thanh ngang giữa chữ G)
+    paint.color = const Color(0xFF4285F4);
+    canvas.drawArc(rect, -math.pi * 0.05, math.pi * 0.28, false, paint);
+
+    final barPaint = Paint()
+      ..color = const Color(0xFF4285F4)
+      ..style = PaintingStyle.fill;
+    final barY = size.height / 2 - strokeWidth * 0.48;
+    canvas.drawRect(
+      Rect.fromLTWH(
+        size.width * 0.50,
+        barY,
+        size.width * 0.48,
+        strokeWidth * 0.96,
+      ),
+      barPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

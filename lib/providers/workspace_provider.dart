@@ -671,12 +671,21 @@ class WorkspaceProvider extends ChangeNotifier {
     required bool allowMembersEditTasks,
   }) async {
     final previous = _overviewCache[workspaceId];
+    final now = DateTime.now().millisecondsSinceEpoch;
     _updateCachedOverview(
       workspaceId,
       (cur) => cur.copyWith(
         workspace: cur.workspace.copyWith(
           allowMembersEditTasks: allowMembersEditTasks,
         ),
+        tasks: cur.tasks
+            .map(
+              (t) => t.copyWith(
+                allowMembersEdit: allowMembersEditTasks,
+                updatedAt: now,
+              ),
+            )
+            .toList(),
       ),
     );
     try {

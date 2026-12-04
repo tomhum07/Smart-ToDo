@@ -129,7 +129,7 @@ class _SwipeToDeleteTileState extends State<SwipeToDeleteTile>
           animation: _controller,
           builder: (context, child) {
             final value = _controller.value;
-            final isRevealingDelete = value > 0.001;
+            final isRevealingDelete = widget.allowDelete && value > 0.001;
             final isRevealingEdit = widget.onEdit != null && value < -0.001;
             final isRevealing = isRevealingDelete || isRevealingEdit;
             final isOpen = value.abs() > 0.05;

@@ -277,8 +277,8 @@ class _WorkspaceMembersSheetState extends State<WorkspaceMembersSheet> {
                           const SizedBox(height: 2),
                           Text(
                             overview.workspace.allowMembersEditTasks
-                                ? 'Mặc định: thành viên được sửa/xóa việc mới giao.'
-                                : 'Mặc định khóa: chỉ Nhóm trưởng được sửa/xóa.',
+                                ? 'Đang bật: thành viên được sửa/xóa việc trong nhóm.'
+                                : 'Đang khóa toàn bộ: chỉ Nhóm trưởng được sửa/xóa.',
                             style: shadTheme.textTheme.muted.copyWith(
                               fontSize: 11,
                             ),
