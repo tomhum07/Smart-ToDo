@@ -204,6 +204,7 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
     {
         var workspace = await db.Workspaces
             .Include(w => w.Members)
+            .Include(w => w.Tasks)
             .FirstOrDefaultAsync(w => w.Id == id);
 
         if (workspace is null)
@@ -213,6 +214,12 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
             return StatusCode(403, new { message = "Chỉ nhóm trưởng mới có quyền thay đổi cài đặt nhóm." });
 
         workspace.AllowMembersEditTasks = req.AllowMembersEditTasks;
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (var task in workspace.Tasks)
+        {
+            task.AllowMembersEdit = req.AllowMembersEditTasks;
+            task.UpdatedAt = now;
+        }
         await db.SaveChangesAsync();
         return Ok(ToSummary(workspace));
     }

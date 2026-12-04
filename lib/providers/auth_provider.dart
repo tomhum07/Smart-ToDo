@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/remote/firebase_auth_service.dart';
 import '../data/remote/firebase_sync_service.dart';
@@ -13,11 +16,60 @@ class AuthProvider extends ChangeNotifier {
   String? _errorMessage;
   bool _isLocalGuestMode = false;
 
+  String? _lastGoogleName;
+  String? _lastGoogleEmail;
+  String? _lastGooglePhotoUrl;
+
+  static const _kLastGoogleName = 'last_google_name_v1';
+  static const _kLastGoogleEmail = 'last_google_email_v1';
+  static const _kLastGooglePhoto = 'last_google_photo_v1';
+
   AuthProvider({
     FirebaseAuthService? authService,
     FirebaseSyncService? syncService,
   })  : _authService = authService ?? FirebaseAuthService(),
-        _syncService = syncService ?? FirebaseSyncService.instance;
+        _syncService = syncService ?? FirebaseSyncService.instance {
+    unawaited(_loadLastGoogleAccount());
+  }
+
+  String? get lastGoogleName => _lastGoogleName;
+  String? get lastGoogleEmail => _lastGoogleEmail;
+  String? get lastGooglePhotoUrl => _lastGooglePhotoUrl;
+  bool get hasLastGoogleAccount =>
+      _lastGoogleEmail != null && _lastGoogleEmail!.isNotEmpty;
+
+  Future<void> _loadLastGoogleAccount() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final email = prefs.getString(_kLastGoogleEmail);
+      if (email != null && email.isNotEmpty) {
+        _lastGoogleEmail = email;
+        _lastGoogleName = prefs.getString(_kLastGoogleName);
+        _lastGooglePhotoUrl = prefs.getString(_kLastGooglePhoto);
+        notifyListeners();
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveLastGoogleAccount({
+    required String name,
+    required String email,
+    String? photoUrl,
+  }) async {
+    _lastGoogleName = name;
+    _lastGoogleEmail = email;
+    _lastGooglePhotoUrl = photoUrl;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kLastGoogleName, name);
+      await prefs.setString(_kLastGoogleEmail, email);
+      if (photoUrl != null && photoUrl.isNotEmpty) {
+        await prefs.setString(_kLastGooglePhoto, photoUrl);
+      } else {
+        await prefs.remove(_kLastGooglePhoto);
+      }
+    } catch (_) {}
+  }
 
   bool get isFirebaseReady => _authService.isFirebaseReady;
   bool get isLoading => _isLoading;
@@ -93,15 +145,25 @@ class AuthProvider extends ChangeNotifier {
       final credential = await _authService.signInWithGoogle();
       final user = credential.user;
       if (user != null) {
+        final resolvedName = (user.displayName != null &&
+                user.displayName!.trim().isNotEmpty)
+            ? user.displayName!.trim()
+            : (user.email?.split('@').first ?? 'Người dùng Google');
+        if (user.email != null && user.email!.isNotEmpty) {
+          unawaited(
+            _saveLastGoogleAccount(
+              name: resolvedName,
+              email: user.email!,
+              photoUrl: user.photoURL,
+            ),
+          );
+        }
         try {
           await _syncService
               .saveUserProfile(
                 uid: user.uid,
                 email: user.email ?? '',
-                displayName: (user.displayName != null &&
-                        user.displayName!.trim().isNotEmpty)
-                    ? user.displayName!.trim()
-                    : (user.email?.split('@').first ?? 'Người dùng Google'),
+                displayName: resolvedName,
               )
               .timeout(const Duration(seconds: 5));
         } catch (e) {
