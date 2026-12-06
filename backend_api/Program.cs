@@ -50,7 +50,7 @@ using (var scope = app.Services.CreateScope())
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     if (db.Database.IsNpgsql())
     {
-        db.Database.ExecuteSqlRaw("""
+        ExecuteRawNonQuery(db, """
             CREATE TABLE IF NOT EXISTS "Workspaces" (
                 "Id" character varying(64) PRIMARY KEY,
                 "Name" character varying(120) NOT NULL,
@@ -153,7 +153,7 @@ using (var scope = app.Services.CreateScope())
         EnsureSqliteColumn(db, "WorkspaceSchedules", "DueDate", "INTEGER");
         EnsureSqliteColumn(db, "WorkspaceSchedules", "RemindBeforeMinutes", "INTEGER NOT NULL DEFAULT 10");
         EnsureSqliteColumn(db, "WorkspaceSchedules", "DayTimeRangesJson", "TEXT NOT NULL DEFAULT '{}'");
-        db.Database.ExecuteSqlRaw("""
+        ExecuteRawNonQuery(db, """
             CREATE TABLE IF NOT EXISTS "UserDeviceTokens" (
                 "Id" TEXT PRIMARY KEY,
                 "UserUid" TEXT NOT NULL,
@@ -178,6 +178,27 @@ app.MapControllers();
 app.MapGet("/", () => Results.Redirect("/swagger"));
 
 app.Run();
+
+/// <summary>
+/// Thực thi câu lệnh DDL thuần qua DbConnection (không qua string.Format của ExecuteSqlRaw
+/// nên không bị lỗi FormatException khi SQL chứa dấu ngoặc nhọn như DEFAULT '{}').
+/// </summary>
+static void ExecuteRawNonQuery(AppDbContext db, string sql)
+{
+    var conn = db.Database.GetDbConnection();
+    var shouldClose = conn.State != System.Data.ConnectionState.Open;
+    if (shouldClose) conn.Open();
+    try
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = sql;
+        cmd.ExecuteNonQuery();
+    }
+    finally
+    {
+        if (shouldClose) conn.Close();
+    }
+}
 
 /// <summary>
 /// Kiểm tra PRAGMA table_info trên SQLite trước khi thêm cột để tránh in log lỗi đỏ duplicate column.
