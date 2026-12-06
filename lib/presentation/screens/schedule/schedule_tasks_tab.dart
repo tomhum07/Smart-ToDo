@@ -876,6 +876,7 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
                               _expandedScheduleIds.contains(schedule.id);
                           return _ScheduleParentCard(
                             schedule: schedule,
+                            weekday: scheduleProvider.selectedDate.weekday,
                             childTasks: childTasks,
                             isExpanded: isExpanded,
                             onToggleExpand: () {
@@ -999,6 +1000,7 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
 /// Thẻ Mục lớn (Cách A): hiện tóm tắt tiến độ, nút mở rộng nhanh để tick việc nhỏ & chạm mở trang chi tiết.
 class _ScheduleParentCard extends StatelessWidget {
   final ScheduleModel schedule;
+  final int weekday;
   final List<TaskModel> childTasks;
   final bool isExpanded;
   final VoidCallback onToggleExpand;
@@ -1010,6 +1012,7 @@ class _ScheduleParentCard extends StatelessWidget {
 
   const _ScheduleParentCard({
     required this.schedule,
+    required this.weekday,
     required this.childTasks,
     required this.isExpanded,
     required this.onToggleExpand,
@@ -1063,10 +1066,13 @@ class _ScheduleParentCard extends StatelessWidget {
                                   runSpacing: 4,
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
-                                    if (schedule.hasTimeRange)
+                                    if (schedule.timeRangeForWeekday(weekday) !=
+                                        null)
                                       ShadBadge.secondary(
                                         child: Text(
-                                          '${schedule.startTime} - ${schedule.endTime}',
+                                          schedule
+                                              .timeRangeForWeekday(weekday)!
+                                              .formatted,
                                         ),
                                       ),
                                     ShadBadge.outline(
@@ -1079,9 +1085,7 @@ class _ScheduleParentCard extends StatelessWidget {
                                     if (schedule.hasRepeatDays)
                                       ShadBadge.outline(
                                         child: Text(
-                                          ScheduleModel.formatRepeatDaysLabel(
-                                            schedule.effectiveRepeatDays,
-                                          ),
+                                          schedule.repeatBadgeLabel,
                                           style: const TextStyle(fontSize: 10.5),
                                         ),
                                       ),

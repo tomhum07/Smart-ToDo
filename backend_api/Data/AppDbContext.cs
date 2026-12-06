@@ -10,6 +10,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<WorkspaceSchedule> WorkspaceSchedules => Set<WorkspaceSchedule>();
     public DbSet<WorkspaceTask> WorkspaceTasks => Set<WorkspaceTask>();
     public DbSet<WorkspaceNote> WorkspaceNotes => Set<WorkspaceNote>();
+    public DbSet<UserDeviceToken> UserDeviceTokens => Set<UserDeviceToken>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -52,5 +53,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             .WithMany(w => w.Notes)
             .HasForeignKey(n => n.WorkspaceId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<UserDeviceToken>()
+            .HasIndex(t => t.FcmToken)
+            .IsUnique();
+
+        modelBuilder.Entity<UserDeviceToken>()
+            .HasIndex(t => t.UserUid);
     }
 }

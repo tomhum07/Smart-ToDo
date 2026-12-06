@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SmartTodo.Api.Data;
+using SmartTodo.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -9,6 +10,7 @@ var port = Environment.GetEnvironmentVariable("PORT") ?? "8080";
 builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
 
 builder.Services.AddControllers();
+builder.Services.AddSingleton<FcmPushService>();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
@@ -125,6 +127,20 @@ using (var scope = app.Services.CreateScope())
                 ADD COLUMN IF NOT EXISTS "DueDate" bigint;
             ALTER TABLE "WorkspaceSchedules"
                 ADD COLUMN IF NOT EXISTS "RemindBeforeMinutes" integer NOT NULL DEFAULT 10;
+            ALTER TABLE "WorkspaceSchedules"
+                ADD COLUMN IF NOT EXISTS "DayTimeRangesJson" text NOT NULL DEFAULT '{}';
+
+            CREATE TABLE IF NOT EXISTS "UserDeviceTokens" (
+                "Id" character varying(64) PRIMARY KEY,
+                "UserUid" character varying(128) NOT NULL,
+                "FcmToken" character varying(512) NOT NULL,
+                "Platform" character varying(32) NOT NULL DEFAULT 'android',
+                "UpdatedAt" bigint NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_UserDeviceTokens_FcmToken"
+                ON "UserDeviceTokens" ("FcmToken");
+            CREATE INDEX IF NOT EXISTS "IX_UserDeviceTokens_UserUid"
+                ON "UserDeviceTokens" ("UserUid");
         """);
     }
     else
@@ -136,6 +152,20 @@ using (var scope = app.Services.CreateScope())
         EnsureSqliteColumn(db, "WorkspaceSchedules", "RepeatDays", "TEXT NOT NULL DEFAULT ''");
         EnsureSqliteColumn(db, "WorkspaceSchedules", "DueDate", "INTEGER");
         EnsureSqliteColumn(db, "WorkspaceSchedules", "RemindBeforeMinutes", "INTEGER NOT NULL DEFAULT 10");
+        EnsureSqliteColumn(db, "WorkspaceSchedules", "DayTimeRangesJson", "TEXT NOT NULL DEFAULT '{}'");
+        db.Database.ExecuteSqlRaw("""
+            CREATE TABLE IF NOT EXISTS "UserDeviceTokens" (
+                "Id" TEXT PRIMARY KEY,
+                "UserUid" TEXT NOT NULL,
+                "FcmToken" TEXT NOT NULL,
+                "Platform" TEXT NOT NULL DEFAULT 'android',
+                "UpdatedAt" INTEGER NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_UserDeviceTokens_FcmToken"
+                ON "UserDeviceTokens" ("FcmToken");
+            CREATE INDEX IF NOT EXISTS "IX_UserDeviceTokens_UserUid"
+                ON "UserDeviceTokens" ("UserUid");
+        """);
     }
 }
 

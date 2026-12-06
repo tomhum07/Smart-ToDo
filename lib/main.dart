@@ -5,6 +5,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import 'core/routes/app_routes.dart';
 import 'core/theme/app_theme.dart';
+import 'data/services/fcm_service.dart';
 import 'data/services/notification_service.dart';
 import 'providers/auth_provider.dart';
 import 'providers/note_provider.dart';
@@ -30,6 +31,15 @@ Future<void> main() async {
         .timeout(const Duration(seconds: 4));
   } catch (e) {
     debugPrint('Bỏ qua timeout NotificationService: $e');
+  }
+
+  // Khởi tạo Firebase Cloud Messaging (FCM) để nhận thông báo đẩy cả khi app ở nền/tắt hẳn.
+  try {
+    await FcmService.instance
+        .initialize()
+        .timeout(const Duration(seconds: 4));
+  } catch (e) {
+    debugPrint('Bỏ qua timeout FcmService: $e');
   }
 
   final themeProvider = ThemeProvider();

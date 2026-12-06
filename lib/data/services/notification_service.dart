@@ -358,6 +358,29 @@ class NotificationService {
     );
   }
 
+  /// Hiển thị thông báo đẩy FCM khi app đang mở (foreground).
+  Future<void> showRemotePushNotification({
+    required String title,
+    required String body,
+    String payload = 'fcm',
+  }) async {
+    if (!_isEnabled) return;
+    if (!_initialized) {
+      await initialize();
+    }
+    if (!_initialized) return;
+
+    _instantCounter = (_instantCounter + 1) % 100000;
+    final id = 890000 + _instantCounter;
+    await _plugin.show(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: _notificationDetails,
+      payload: payload,
+    );
+  }
+
   Future<void> _scheduleSingle({
     required int id,
     required String title,

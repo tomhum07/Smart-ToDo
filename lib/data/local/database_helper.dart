@@ -13,7 +13,7 @@ class DatabaseHelper {
   static final DatabaseHelper instance = DatabaseHelper._();
 
   static const String _dbName = 'smart_todo.db';
-  static const int _dbVersion = 5;
+  static const int _dbVersion = 6;
 
   static const String tableTasks = 'tasks';
   static const String tableNotes = 'notes';
@@ -80,6 +80,11 @@ class DatabaseHelper {
         'ALTER TABLE $tableSchedules ADD COLUMN repeat_interval_seconds INTEGER DEFAULT 60',
       );
     }
+    if (oldVersion < 6) {
+      await db.execute(
+        'ALTER TABLE $tableSchedules ADD COLUMN day_time_ranges TEXT',
+      );
+    }
   }
 
   Future<void> _onCreate(Database db, int version) async {
@@ -133,6 +138,7 @@ class DatabaseHelper {
         repeat_days TEXT,
         start_time TEXT NOT NULL,
         end_time TEXT NOT NULL,
+        day_time_ranges TEXT,
         location TEXT,
         note TEXT,
         color_hex TEXT NOT NULL,

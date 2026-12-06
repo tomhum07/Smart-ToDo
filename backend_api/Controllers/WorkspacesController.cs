@@ -5,12 +5,13 @@ using Microsoft.EntityFrameworkCore;
 using SmartTodo.Api.Data;
 using SmartTodo.Api.Dtos;
 using SmartTodo.Api.Models;
+using SmartTodo.Api.Services;
 
 namespace SmartTodo.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-public class WorkspacesController(AppDbContext db) : ControllerBase
+public class WorkspacesController(AppDbContext db, FcmPushService fcm) : ControllerBase
 {
     private const string InviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -282,10 +283,11 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
             Title = req.Title.Trim(),
             DayOfWeek = req.DayOfWeek,
             ScheduleDate = req.ScheduleDate,
-            IsRecurring = req.IsRecurring || !string.IsNullOrEmpty(encodedRepeat),
+            IsRecurring = req.IsRecurring,
             RepeatDays = encodedRepeat,
             StartTime = (req.StartTime ?? string.Empty).Trim(),
             EndTime = (req.EndTime ?? string.Empty).Trim(),
+            DayTimeRangesJson = EncodeDayTimeRanges(req.DayTimeRanges),
             Location = (req.Location ?? string.Empty).Trim(),
             Note = (req.Note ?? string.Empty).Trim(),
             ColorHex = string.IsNullOrWhiteSpace(req.ColorHex) ? "#DBEAFE" : req.ColorHex,
@@ -297,6 +299,7 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
 
         db.WorkspaceSchedules.Add(schedule);
         await db.SaveChangesAsync();
+        await NotifySchedulePushAsync(id, schedule, isNew: true);
         return Ok(ToScheduleDto(schedule));
     }
 
@@ -314,10 +317,11 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
         schedule.Title = req.Title.Trim();
         schedule.DayOfWeek = req.DayOfWeek;
         schedule.ScheduleDate = req.ScheduleDate;
-        schedule.IsRecurring = req.IsRecurring || !string.IsNullOrEmpty(encodedRepeat);
+        schedule.IsRecurring = req.IsRecurring;
         schedule.RepeatDays = encodedRepeat;
         schedule.StartTime = (req.StartTime ?? string.Empty).Trim();
         schedule.EndTime = (req.EndTime ?? string.Empty).Trim();
+        schedule.DayTimeRangesJson = EncodeDayTimeRanges(req.DayTimeRanges);
         schedule.Location = (req.Location ?? string.Empty).Trim();
         schedule.Note = (req.Note ?? string.Empty).Trim();
         if (!string.IsNullOrWhiteSpace(req.ColorHex)) schedule.ColorHex = req.ColorHex;
@@ -326,6 +330,7 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
         schedule.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await db.SaveChangesAsync();
+        await NotifySchedulePushAsync(id, schedule, isNew: false);
         return Ok(ToScheduleDto(schedule));
     }
 
@@ -375,6 +380,7 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
 
         db.WorkspaceTasks.Add(task);
         await db.SaveChangesAsync();
+        await NotifyTaskPushAsync(workspace, task, req.RequesterUid, isNew: true);
         return Ok(ToTaskDto(task));
     }
 
@@ -416,6 +422,7 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
         task.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         await db.SaveChangesAsync();
+        await NotifyTaskPushAsync(workspace, task, req.RequesterUid, isNew: false);
         return Ok(ToTaskDto(task));
     }
 
@@ -555,7 +562,8 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
     private static WorkspaceScheduleDto ToScheduleDto(WorkspaceSchedule s) => new(
         s.Id, s.WorkspaceId, s.Title, s.DayOfWeek, s.ScheduleDate, s.IsRecurring,
         ParseRepeatDays(s.RepeatDays, s.IsRecurring, s.DayOfWeek),
-        s.StartTime, s.EndTime, s.Location, s.Note, s.ColorHex,
+        s.StartTime, s.EndTime, ParseDayTimeRanges(s.DayTimeRangesJson),
+        s.Location, s.Note, s.ColorHex,
         s.DueDate, s.RemindBeforeMinutes, s.CreatedByName, s.UpdatedAt);
 
     private static WorkspaceTaskDto ToTaskDto(WorkspaceTask t) => new(
@@ -587,6 +595,133 @@ public class WorkspacesController(AppDbContext db) : ControllerBase
     private static WorkspaceNoteDto ToNoteDto(WorkspaceNote n) => new(
         n.Id, n.WorkspaceId, n.ScheduleDate, n.Title, n.Content,
         n.ColorHex, n.AuthorName, ParseImageUrls(n.ImageUrlsJson), n.UpdatedAt);
+
+    private static string EncodeDayTimeRanges(Dictionary<string, DayTimeRangeDto>? ranges)
+    {
+        if (ranges is null || ranges.Count == 0) return "{}";
+        var cleaned = new Dictionary<string, DayTimeRangeDto>();
+        foreach (var (key, val) in ranges)
+        {
+            if (!int.TryParse(key.Trim(), out var day) || day is < 1 or > 7) continue;
+            var start = (val.StartTime ?? string.Empty).Trim();
+            var end = (val.EndTime ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(start) || string.IsNullOrEmpty(end)) continue;
+            cleaned[day.ToString()] = new DayTimeRangeDto(start, end);
+        }
+        return cleaned.Count == 0 ? "{}" : JsonSerializer.Serialize(cleaned);
+    }
+
+    private static Dictionary<string, DayTimeRangeDto> ParseDayTimeRanges(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json) || json.Trim() == "{}") return new();
+        try
+        {
+            var opts = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var raw = JsonSerializer.Deserialize<Dictionary<string, DayTimeRangeDto>>(json, opts);
+            if (raw is null) return new();
+            var cleaned = new Dictionary<string, DayTimeRangeDto>();
+            foreach (var (key, val) in raw)
+            {
+                if (!int.TryParse(key.Trim(), out var day) || day is < 1 or > 7) continue;
+                var start = (val.StartTime ?? string.Empty).Trim();
+                var end = (val.EndTime ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(start) || string.IsNullOrEmpty(end)) continue;
+                cleaned[day.ToString()] = new DayTimeRangeDto(start, end);
+            }
+            return cleaned;
+        }
+        catch
+        {
+            return new();
+        }
+    }
+
+    private async Task NotifyTaskPushAsync(
+        Workspace workspace,
+        WorkspaceTask task,
+        string? requesterUid,
+        bool isNew)
+    {
+        if (!fcm.IsConfigured) return;
+
+        List<string> targetUids;
+        if (!string.IsNullOrWhiteSpace(task.AssigneeUid))
+        {
+            targetUids = [task.AssigneeUid];
+        }
+        else
+        {
+            targetUids = await db.WorkspaceMembers
+                .Where(m => m.WorkspaceId == workspace.Id)
+                .Select(m => m.UserUid)
+                .ToListAsync();
+        }
+
+        if (!string.IsNullOrWhiteSpace(requesterUid))
+        {
+            targetUids = targetUids.Where(u => u != requesterUid).ToList();
+        }
+        if (targetUids.Count == 0) return;
+
+        var title = isNew
+            ? $"[{workspace.Name}] Việc nhóm mới: {task.Title}"
+            : $"[{workspace.Name}] Cập nhật việc nhóm: {task.Title}";
+
+        var body = !string.IsNullOrWhiteSpace(task.AssigneeName)
+            ? $"Phụ trách: {task.AssigneeName}"
+            : $"Công việc chung trong nhóm {workspace.Name}";
+
+        var data = new Dictionary<string, string>
+        {
+            ["type"] = "workspace_task",
+            ["workspaceId"] = workspace.Id,
+            ["workspaceName"] = workspace.Name,
+            ["taskId"] = task.Id,
+            ["title"] = task.Title,
+            ["dueDate"] = task.DueDate?.ToString() ?? string.Empty,
+            ["assigneeName"] = task.AssigneeName ?? string.Empty,
+            ["isCompleted"] = task.IsCompleted ? "true" : "false"
+        };
+
+        await fcm.SendToUsersAsync(db, targetUids, title, body, data);
+    }
+
+    private async Task NotifySchedulePushAsync(
+        string workspaceId,
+        WorkspaceSchedule schedule,
+        bool isNew)
+    {
+        if (!fcm.IsConfigured) return;
+        if (!isNew && schedule.DueDate is null) return;
+
+        var workspace = await db.Workspaces
+            .Include(w => w.Members)
+            .FirstOrDefaultAsync(w => w.Id == workspaceId);
+        if (workspace is null) return;
+
+        var targetUids = workspace.Members.Select(m => m.UserUid).ToList();
+        if (targetUids.Count == 0) return;
+
+        var title = isNew
+            ? $"[{workspace.Name}] Mục lớn mới: {schedule.Title}"
+            : $"[{workspace.Name}] Cập nhật mục lớn: {schedule.Title}";
+        var body = schedule.DueDate.HasValue
+            ? $"Có hạn chót mới • Nhắc trước {schedule.RemindBeforeMinutes} phút"
+            : $"Lịch trình chung trong nhóm {workspace.Name}";
+
+        var data = new Dictionary<string, string>
+        {
+            ["type"] = "workspace_schedule",
+            ["workspaceId"] = workspace.Id,
+            ["workspaceName"] = workspace.Name,
+            ["scheduleId"] = schedule.Id,
+            ["title"] = schedule.Title,
+            ["dueDate"] = schedule.DueDate?.ToString() ?? string.Empty,
+            ["remindBeforeMinutes"] = schedule.RemindBeforeMinutes.ToString()
+        };
+
+        await fcm.SendToUsersAsync(db, targetUids, title, body, data);
+    }
 
     private static List<string> ParseImageUrls(string? json)
     {

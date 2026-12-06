@@ -26,8 +26,10 @@ class WorkspaceProvider extends ChangeNotifier {
   final Map<String, WorkspaceOverview> _overviewCache = {};
   final Map<String, String> _overviewSignatures = {};
   final Map<String, Set<String>> _knownTaskIdsByWorkspace = {};
+  final Map<String, Set<String>> _knownScheduleIdsByWorkspace = {};
   final Map<String, int> _taskRemindMinutes = {};
   final Map<String, String> _scheduledTaskSignatures = {};
+  final Map<String, String> _scheduledScheduleSignatures = {};
 
   WorkspaceOverview? _activeOverview;
   bool _isLoading = false;
@@ -104,24 +106,23 @@ class WorkspaceProvider extends ChangeNotifier {
     return msg;
   }
 
-  /// Tải ngầm overview cho các nhóm chưa có trong cache (dùng cho tab Thống kê).
-  Future<void> prefetchAllOverviews() async {
+  /// Tải ngầm overview cho tất cả các nhóm đã tham gia và tự động đồng bộ lịch thông báo
+  /// (cả công việc con lẫn Mục lớn chung) mà không cần người dùng bấm mở từng nhóm.
+  Future<void> prefetchAllOverviews({bool forceRefresh = false}) async {
     if (!isConfigured || _workspaces.isEmpty) return;
     var updatedAny = false;
     for (final ws in List<WorkspaceSummary>.from(_workspaces)) {
-      if (_overviewCache.containsKey(ws.id)) continue;
+      if (!forceRefresh && _overviewCache.containsKey(ws.id)) continue;
       try {
         final fresh = await _api.getOverview(ws.id);
-        final uid = _currentUserUid;
-        if (uid != null &&
-            uid != 'local_guest_user' &&
-            !fresh.members.any((m) => m.userUid == uid)) {
-          _evictWorkspaceLocally(ws.id);
-          continue;
+        final changed = _applyOverview(
+          fresh,
+          isRealtimeUpdate: false,
+          updateActiveOverview: _activeOverview?.workspace.id == ws.id,
+        );
+        if (changed) {
+          updatedAny = true;
         }
-        _overviewCache[ws.id] = fresh;
-        _overviewSignatures[ws.id] = _computeSignature(fresh);
-        updatedAny = true;
       } catch (e) {
         final msg = e.toString().toLowerCase();
         if (msg.contains('404') || msg.contains('không tồn tại')) {
@@ -142,6 +143,13 @@ class WorkspaceProvider extends ChangeNotifier {
         _scheduledTaskSignatures.remove(id);
         _taskRemindMinutes.remove(id);
         unawaited(_notifications.cancelWorkspaceTaskReminder(id));
+      }
+    }
+    final scheduleIds = _knownScheduleIdsByWorkspace.remove(workspaceId);
+    if (scheduleIds != null) {
+      for (final id in scheduleIds) {
+        _scheduledScheduleSignatures.remove(id);
+        unawaited(_notifications.cancelScheduleReminder('ws_$id'));
       }
     }
     _overviewCache.remove(workspaceId);
@@ -419,6 +427,7 @@ class WorkspaceProvider extends ChangeNotifier {
   bool _applyOverview(
     WorkspaceOverview fresh, {
     required bool isRealtimeUpdate,
+    bool updateActiveOverview = true,
   }) {
     final wsId = fresh.workspace.id;
 
@@ -438,22 +447,30 @@ class WorkspaceProvider extends ChangeNotifier {
     final newSig = _computeSignature(fresh);
     final oldSig = _overviewSignatures[wsId];
     final previousTaskIds = _knownTaskIdsByWorkspace[wsId];
+    final previousScheduleIds = _knownScheduleIdsByWorkspace[wsId];
 
     _overviewCache[wsId] = fresh;
     _overviewSignatures[wsId] = newSig;
-    if (_activeOverview == null || _activeOverview!.workspace.id == wsId) {
+    if (updateActiveOverview &&
+        (_activeOverview == null || _activeOverview!.workspace.id == wsId)) {
       _activeOverview = fresh;
     }
 
     final changed = oldSig != newSig;
     // Chỉ đồng bộ lại lịch thông báo khi dữ liệu thực sự thay đổi (tránh hủy & đặt lại báo thức mỗi 4 giây!)
-    if (changed || previousTaskIds == null) {
+    if (changed || previousTaskIds == null || previousScheduleIds == null) {
       _syncWorkspaceTaskNotifications(
         fresh,
         previousTaskIds: previousTaskIds,
         notifyNewAssignments: isRealtimeUpdate && previousTaskIds != null,
       );
+      _syncWorkspaceScheduleNotifications(
+        fresh,
+        previousScheduleIds: previousScheduleIds,
+      );
       _knownTaskIdsByWorkspace[wsId] = fresh.tasks.map((t) => t.id).toSet();
+      _knownScheduleIdsByWorkspace[wsId] =
+          fresh.schedules.map((s) => s.id).toSet();
     }
 
     return changed;
@@ -543,6 +560,45 @@ class WorkspaceProvider extends ChangeNotifier {
         }
       } else if (_scheduledTaskSignatures.remove(task.id) != null) {
         _notifications.cancelWorkspaceTaskReminder(task.id);
+      }
+    }
+  }
+
+  /// Đồng bộ đặt/hủy thông báo nhắc hạn chót cho toàn bộ Mục lớn chung (`WorkspaceSchedule`)
+  /// để mọi thành viên trong nhóm đều nhận được nhắc nhở (không chỉ người tạo).
+  void _syncWorkspaceScheduleNotifications(
+    WorkspaceOverview overview, {
+    Set<String>? previousScheduleIds,
+  }) {
+    final currentIds = overview.schedules.map((s) => s.id).toSet();
+
+    if (previousScheduleIds != null) {
+      for (final oldId in previousScheduleIds) {
+        if (!currentIds.contains(oldId)) {
+          _scheduledScheduleSignatures.remove(oldId);
+          unawaited(_notifications.cancelScheduleReminder('ws_$oldId'));
+        }
+      }
+    }
+
+    for (final schedule in overview.schedules) {
+      if (schedule.dueDate != null) {
+        final sig =
+            '${schedule.dueDate}|${schedule.title}|${schedule.remindBeforeMinutes}';
+        if (_scheduledScheduleSignatures[schedule.id] != sig) {
+          _scheduledScheduleSignatures[schedule.id] = sig;
+          unawaited(
+            _notifications.scheduleScheduleReminder(
+              scheduleId: 'ws_${schedule.id}',
+              title: schedule.title,
+              dueDate: schedule.dueDate,
+              remindBeforeMinutes: schedule.remindBeforeMinutes,
+              workspaceName: overview.workspace.name,
+            ),
+          );
+        }
+      } else if (_scheduledScheduleSignatures.remove(schedule.id) != null) {
+        unawaited(_notifications.cancelScheduleReminder('ws_${schedule.id}'));
       }
     }
   }
@@ -723,6 +779,7 @@ class WorkspaceProvider extends ChangeNotifier {
     List<int> repeatDays = const [],
     String startTime = '',
     String endTime = '',
+    Map<int, DayTimeRange> dayTimeRanges = const {},
     String location = '',
     String note = '',
     String colorHex = '#DBEAFE',
@@ -735,10 +792,11 @@ class WorkspaceProvider extends ChangeNotifier {
       title: title,
       dayOfWeek: date.weekday,
       scheduleDate: ScheduleModel.formatIsoDate(date),
-      isRecurring: isRecurring || repeatDays.isNotEmpty,
+      isRecurring: isRecurring,
       repeatDays: repeatDays,
       startTime: startTime,
       endTime: endTime,
+      dayTimeRanges: dayTimeRanges,
       location: location,
       note: note,
       colorHex: colorHex,
@@ -777,6 +835,7 @@ class WorkspaceProvider extends ChangeNotifier {
     List<int> repeatDays = const [],
     String startTime = '',
     String endTime = '',
+    Map<int, DayTimeRange> dayTimeRanges = const {},
     String location = '',
     String note = '',
     String? colorHex,
@@ -790,10 +849,11 @@ class WorkspaceProvider extends ChangeNotifier {
       title: title,
       dayOfWeek: date.weekday,
       scheduleDate: isoDate,
-      isRecurring: isRecurring || repeatDays.isNotEmpty,
+      isRecurring: isRecurring,
       repeatDays: repeatDays,
       startTime: startTime,
       endTime: endTime,
+      dayTimeRanges: Map<int, DayTimeRange>.from(dayTimeRanges),
       location: location,
       note: note,
       colorHex: colorHex ?? existing.colorHex,
@@ -835,10 +895,11 @@ class WorkspaceProvider extends ChangeNotifier {
         title: title,
         dayOfWeek: date.weekday,
         scheduleDate: isoDate,
-        isRecurring: isRecurring || repeatDays.isNotEmpty,
+        isRecurring: isRecurring,
         repeatDays: repeatDays,
         startTime: startTime,
         endTime: endTime,
+        dayTimeRanges: dayTimeRanges,
         location: location,
         note: note,
         colorHex: colorHex ?? existing.colorHex,
@@ -1314,8 +1375,10 @@ class WorkspaceProvider extends ChangeNotifier {
     _overviewCache.clear();
     _overviewSignatures.clear();
     _knownTaskIdsByWorkspace.clear();
+    _knownScheduleIdsByWorkspace.clear();
     _taskRemindMinutes.clear();
     _scheduledTaskSignatures.clear();
+    _scheduledScheduleSignatures.clear();
     _activeOverview = null;
     _isLoading = false;
     _isLoadingWorkspaces = false;

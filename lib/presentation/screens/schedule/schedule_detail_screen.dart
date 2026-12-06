@@ -10,6 +10,7 @@ import '../../../data/models/schedule_model.dart';
 import '../../../data/models/task_model.dart';
 import '../../../providers/schedule_provider.dart';
 import '../../../providers/task_provider.dart';
+import '../../widgets/schedule_days_time_section.dart';
 import '../../widgets/swipe_to_delete_tile.dart';
 
 /// Màn hình Chi tiết Mục lớn (VD: Môn Lập trình di động Thứ 2, 7h30–10h, B4-202)
@@ -142,7 +143,10 @@ class ScheduleDetailScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Container(
                       width: 10,
@@ -152,26 +156,41 @@ class ScheduleDetailScreen extends StatelessWidget {
                         shape: BoxShape.circle,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     ShadBadge.secondary(
                       child: Text(
-                        schedule.hasTimeRange
-                            ? '${DateFormatter.dayOfWeekLabel(schedule.dayOfWeek)} • ${schedule.startTime} - ${schedule.endTime}'
-                            : DateFormatter.dayOfWeekLabel(schedule.dayOfWeek),
+                        schedule.hasCustomDayTimeRanges
+                            ? 'Giờ riêng theo thứ'
+                            : (schedule.hasTimeRange
+                                ? '${DateFormatter.dayOfWeekLabel(schedule.dayOfWeek)} • ${schedule.startTime} - ${schedule.endTime}'
+                                : DateFormatter.dayOfWeekLabel(
+                                    schedule.dayOfWeek,
+                                  )),
                       ),
                     ),
-                    if (schedule.hasRepeatDays) ...[
-                      const SizedBox(width: 6),
+                    if (schedule.hasRepeatDays)
                       ShadBadge.outline(
-                        child: Text(
-                          ScheduleModel.formatRepeatDaysLabel(
-                            schedule.effectiveRepeatDays,
-                          ),
-                        ),
+                        child: Text(schedule.repeatBadgeLabel),
                       ),
-                    ],
                   ],
                 ),
+                if (schedule.hasCustomDayTimeRanges) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: (schedule.dayTimeRanges.entries.toList()
+                          ..sort((a, b) => a.key.compareTo(b.key)))
+                        .map(
+                          (e) => ShadBadge.outline(
+                            child: Text(
+                              '${ScheduleDaysAndTimeSection.shortDayLabel(e.key)}: ${e.value.formatted}',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                        )
+                        .toList(),
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Text(schedule.title, style: shadTheme.textTheme.h4),
                 if (schedule.location.isNotEmpty) ...[

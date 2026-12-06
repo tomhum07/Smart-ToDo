@@ -8,6 +8,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../../data/remote/firebase_sync_service.dart';
 import '../../../data/services/app_update_service.dart';
+import '../../../data/services/fcm_service.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/note_provider.dart';
 import '../../../providers/schedule_provider.dart';
@@ -113,12 +114,19 @@ class _MainShellScreenState extends State<MainShellScreen> {
       );
     }
 
+    // Đăng ký FCM device token lên Backend .NET để nhận thông báo đẩy khi app ở nền/tắt hẳn
+    if (isFirebaseReady && userId != 'local_guest_user') {
+      unawaited(FcmService.instance.registerTokenForUser(userId));
+    }
+
     // Sau đó tải mới danh sách Shared Workspace từ .NET Web API (có tự động retry)
+    // và tự tải ngầm chi tiết mọi nhóm để đồng bộ đặt lịch báo thức ngay cả khi chưa bấm vào từng nhóm.
     workspaceProvider.loadMyWorkspaces(userId).then((_) {
       if (!mounted) return;
       scheduleProvider.setSharedWorkspaces(
         workspaceProvider.toWorkspaceOptions(),
       );
+      unawaited(workspaceProvider.prefetchAllOverviews(forceRefresh: true));
     });
 
     await _realtimeSyncSub?.cancel();
@@ -152,6 +160,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
           scheduleProvider.setSharedWorkspaces(
             workspaceProvider.toWorkspaceOptions(),
           );
+          unawaited(workspaceProvider.prefetchAllOverviews(forceRefresh: true));
         });
       }
     });

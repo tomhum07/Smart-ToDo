@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../core/constants/api_constants.dart';
+import '../models/schedule_model.dart';
 import '../models/workspace_models.dart';
 
 /// REST API Client kết nối tới ASP.NET Core Web API (Render + Supabase PostgreSQL).
@@ -155,6 +156,7 @@ class WorkspaceApiService {
     List<int> repeatDays = const [],
     String startTime = '',
     String endTime = '',
+    Map<int, DayTimeRange> dayTimeRanges = const {},
     String location = '',
     String note = '',
     String colorHex = '#DBEAFE',
@@ -171,10 +173,11 @@ class WorkspaceApiService {
             'title': title,
             'dayOfWeek': dayOfWeek,
             'scheduleDate': scheduleDate,
-            'isRecurring': isRecurring || repeatDays.isNotEmpty,
+            'isRecurring': isRecurring,
             'repeatDays': repeatDays,
             'startTime': startTime,
             'endTime': endTime,
+            'dayTimeRanges': ScheduleModel.dayTimeRangesToJsonMap(dayTimeRanges),
             'location': location,
             'note': note,
             'colorHex': colorHex,
@@ -200,6 +203,7 @@ class WorkspaceApiService {
     List<int> repeatDays = const [],
     String startTime = '',
     String endTime = '',
+    Map<int, DayTimeRange> dayTimeRanges = const {},
     String location = '',
     String note = '',
     String colorHex = '#DBEAFE',
@@ -218,10 +222,11 @@ class WorkspaceApiService {
             'title': title,
             'dayOfWeek': dayOfWeek,
             'scheduleDate': scheduleDate,
-            'isRecurring': isRecurring || repeatDays.isNotEmpty,
+            'isRecurring': isRecurring,
             'repeatDays': repeatDays,
             'startTime': startTime,
             'endTime': endTime,
+            'dayTimeRanges': ScheduleModel.dayTimeRangesToJsonMap(dayTimeRanges),
             'location': location,
             'note': note,
             'colorHex': colorHex,

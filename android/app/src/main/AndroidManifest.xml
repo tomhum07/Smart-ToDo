@@ -43,6 +43,11 @@
             android:name="io.flutter.embedding.android.EnableImpeller"
             android:value="false" />
 
+        <!-- Kênh thông báo mặc định cho FCM khi app đang tắt/nền để luôn bật popup heads-up -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="smart_todo_reminders_v3" />
+
         <!-- Receivers bắt buộc cho flutter_local_notifications hẹn giờ chính xác trên Android -->
         <receiver
             android:exported="false"

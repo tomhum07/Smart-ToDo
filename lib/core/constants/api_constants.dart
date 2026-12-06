@@ -46,6 +46,9 @@ class ApiConstants {
       : dotnetBaseUrl;
 
   static String get dotnetHealthUrl => '$_base/api/health';
+  static String get deviceTokenUrl => '$_base/api/devices/token';
+  static String deleteDeviceTokenUrl(String fcmToken) =>
+      '$_base/api/devices/token?fcmToken=${Uri.encodeQueryComponent(fcmToken)}';
   static String get dotnetSharesUrl => '$_base/api/shares';
   static String dotnetShareByCodeUrl(String code) => '$_base/api/shares/$code';
 
