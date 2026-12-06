@@ -16,6 +16,7 @@ import '../../providers/schedule_provider.dart';
 import '../../providers/workspace_provider.dart';
 import 'compact_picker_field.dart';
 import 'full_screen_image_viewer.dart';
+import 'schedule_days_time_section.dart';
 import 'swipe_to_delete_tile.dart';
 import 'workspace_members_sheet.dart';
 
@@ -71,17 +72,45 @@ class SharedWorkspaceBody extends StatefulWidget {
             existingSchedule.startTime,
             const TimeOfDay(hour: 7, minute: 30),
           )
-        : null;
+        : (existingSchedule != null && existingSchedule.hasCustomDayTimeRanges)
+            ? _parseTimeOfDay(
+                existingSchedule.dayTimeRanges.values.first.startTime,
+                const TimeOfDay(hour: 7, minute: 30),
+              )
+            : null;
     TimeOfDay? endTime = (existingSchedule != null &&
             existingSchedule.hasTimeRange)
         ? _parseTimeOfDay(
             existingSchedule.endTime,
             const TimeOfDay(hour: 9, minute: 30),
           )
-        : null;
+        : (existingSchedule != null && existingSchedule.hasCustomDayTimeRanges)
+            ? _parseTimeOfDay(
+                existingSchedule.dayTimeRanges.values.first.endTime,
+                const TimeOfDay(hour: 9, minute: 30),
+              )
+            : null;
     final repeatDays = Set<int>.from(
       existingSchedule?.effectiveRepeatDays ?? const [],
     );
+    var isRecurring = existingSchedule?.isRecurring ?? false;
+    var usePerDayTimes =
+        existingSchedule != null && existingSchedule.hasCustomDayTimeRanges;
+    final perDayTimes = <int, ({TimeOfDay start, TimeOfDay end})>{};
+    if (existingSchedule != null && existingSchedule.hasCustomDayTimeRanges) {
+      for (final entry in existingSchedule.dayTimeRanges.entries) {
+        perDayTimes[entry.key] = (
+          start: _parseTimeOfDay(
+            entry.value.startTime,
+            const TimeOfDay(hour: 7, minute: 30),
+          ),
+          end: _parseTimeOfDay(
+            entry.value.endTime,
+            const TimeOfDay(hour: 9, minute: 30),
+          ),
+        );
+      }
+    }
     DateTime? dueDate = existingSchedule?.dueDate != null
         ? DateTime.fromMillisecondsSinceEpoch(existingSchedule!.dueDate!)
         : null;
@@ -174,132 +203,125 @@ class SharedWorkspaceBody extends StatefulWidget {
                               placeholder: const Text('VD: Họp tổng kết tuần'),
                             ),
                             const SizedBox(height: 12),
-                            // Lặp lại theo từng ngày (giống báo thức)
-                            RepeatDaysSelector(
+                            // Chọn các thứ, công tắc lặp hằng tuần & khung giờ (chung hoặc riêng từng thứ)
+                            ScheduleDaysAndTimeSection(
                               selectedDays: repeatDays,
                               onToggleDay: (day) {
                                 setModalState(() {
                                   if (repeatDays.contains(day)) {
                                     repeatDays.remove(day);
+                                    perDayTimes.remove(day);
+                                    if (repeatDays.length < 2) {
+                                      usePerDayTimes = false;
+                                    }
                                   } else {
                                     repeatDays.add(day);
+                                    if (hasTimeRange &&
+                                        !perDayTimes.containsKey(day)) {
+                                      perDayTimes[day] = (
+                                        start: startTime!,
+                                        end: endTime!,
+                                      );
+                                    }
                                   }
                                 });
                               },
-                            ),
-                            const SizedBox(height: 12),
-                            // Khung giờ (mặc định không có, tùy chọn thêm)
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Text(
-                                  'Khung giờ (tùy chọn)',
-                                  style: shadTheme.textTheme.muted.copyWith(
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                if (hasTimeRange)
-                                  ShadButton.ghost(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
+                              isRecurring: isRecurring,
+                              onRecurringChanged: (v) =>
+                                  setModalState(() => isRecurring = v),
+                              startTime: startTime,
+                              endTime: endTime,
+                              onAddDefaultTime: () {
+                                setModalState(() {
+                                  startTime =
+                                      const TimeOfDay(hour: 7, minute: 30);
+                                  endTime =
+                                      const TimeOfDay(hour: 9, minute: 30);
+                                });
+                              },
+                              onRemoveTime: () {
+                                setModalState(() {
+                                  startTime = null;
+                                  endTime = null;
+                                  usePerDayTimes = false;
+                                  perDayTimes.clear();
+                                });
+                              },
+                              onPickDefaultStart: () async {
+                                final p = await showTimePicker(
+                                  context: ctx,
+                                  initialTime: startTime!,
+                                  builder: (c, child) => MediaQuery(
+                                    data: MediaQuery.of(c).copyWith(
+                                      alwaysUse24HourFormat: true,
                                     ),
-                                    onPressed: () {
-                                      HapticFeedback.selectionClick();
-                                      setModalState(() {
-                                        startTime = null;
-                                        endTime = null;
-                                      });
-                                    },
-                                    child: const Text(
-                                      'Bỏ khung giờ',
-                                      style: TextStyle(fontSize: 12),
-                                    ),
+                                    child: child!,
                                   ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            if (!hasTimeRange)
-                              ShadButton.outline(
-                                onPressed: () {
-                                  HapticFeedback.selectionClick();
+                                );
+                                if (p != null) {
+                                  setModalState(() => startTime = p);
+                                }
+                              },
+                              onPickDefaultEnd: () async {
+                                final p = await showTimePicker(
+                                  context: ctx,
+                                  initialTime: endTime!,
+                                  builder: (c, child) => MediaQuery(
+                                    data: MediaQuery.of(c).copyWith(
+                                      alwaysUse24HourFormat: true,
+                                    ),
+                                    child: child!,
+                                  ),
+                                );
+                                if (p != null) {
+                                  setModalState(() => endTime = p);
+                                }
+                              },
+                              usePerDayTimes: usePerDayTimes,
+                              onUsePerDayTimesChanged: (v) {
+                                setModalState(() {
+                                  usePerDayTimes = v;
+                                  if (v && hasTimeRange) {
+                                    for (final d in repeatDays) {
+                                      perDayTimes.putIfAbsent(
+                                        d,
+                                        () =>
+                                            (start: startTime!, end: endTime!),
+                                      );
+                                    }
+                                  }
+                                });
+                              },
+                              perDayTimes: perDayTimes,
+                              onPickDayTime: (day, isStart) async {
+                                FocusScope.of(ctx).unfocus();
+                                final current = perDayTimes[day] ??
+                                    (
+                                      start: startTime ??
+                                          const TimeOfDay(hour: 7, minute: 30),
+                                      end: endTime ??
+                                          const TimeOfDay(hour: 9, minute: 30),
+                                    );
+                                final picked = await showTimePicker(
+                                  context: ctx,
+                                  initialTime:
+                                      isStart ? current.start : current.end,
+                                  builder: (c, child) => MediaQuery(
+                                    data: MediaQuery.of(c).copyWith(
+                                      alwaysUse24HourFormat: true,
+                                    ),
+                                    child: child!,
+                                  ),
+                                );
+                                if (picked != null) {
                                   setModalState(() {
-                                    startTime =
-                                        const TimeOfDay(hour: 7, minute: 30);
-                                    endTime =
-                                        const TimeOfDay(hour: 9, minute: 30);
+                                    perDayTimes[day] = isStart
+                                        ? (start: picked, end: current.end)
+                                        : (start: current.start, end: picked);
                                   });
-                                },
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(LucideIcons.clock, size: 15),
-                                    SizedBox(width: 8),
-                                    Text('Thêm khung giờ'),
-                                  ],
-                                ),
-                              )
-                            else
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: ShadButton.outline(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 10,
-                                      ),
-                                      onPressed: () async {
-                                        final p = await showTimePicker(
-                                          context: ctx,
-                                          initialTime: startTime!,
-                                          builder: (c, child) => MediaQuery(
-                                            data: MediaQuery.of(c).copyWith(
-                                              alwaysUse24HourFormat: true,
-                                            ),
-                                            child: child!,
-                                          ),
-                                        );
-                                        if (p != null) {
-                                          setModalState(() => startTime = p);
-                                        }
-                                      },
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text('Từ: ${fmt(startTime!)}'),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: ShadButton.outline(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 10,
-                                      ),
-                                      onPressed: () async {
-                                        final p = await showTimePicker(
-                                          context: ctx,
-                                          initialTime: endTime!,
-                                          builder: (c, child) => MediaQuery(
-                                            data: MediaQuery.of(c).copyWith(
-                                              alwaysUse24HourFormat: true,
-                                            ),
-                                            child: child!,
-                                          ),
-                                        );
-                                        if (p != null) {
-                                          setModalState(() => endTime = p);
-                                        }
-                                      },
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text('Đến: ${fmt(endTime!)}'),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
+                                }
+                              },
+                            ),
                             const SizedBox(height: 12),
                             // Hạn chót & Nhắc trước
                             Row(
@@ -427,14 +449,18 @@ class SharedWorkspaceBody extends StatefulWidget {
                                         return;
                                       }
                                       if (hasTimeRange) {
-                                        final sm = startTime!.hour * 60 +
-                                            startTime!.minute;
-                                        final em = endTime!.hour * 60 +
-                                            endTime!.minute;
-                                        if (em <= sm) {
+                                        final timeErr =
+                                            ScheduleDaysAndTimeSection
+                                                .validateTimes(
+                                          startTime: startTime,
+                                          endTime: endTime,
+                                          usePerDayTimes: usePerDayTimes,
+                                          selectedDays: repeatDays,
+                                          perDayTimes: perDayTimes,
+                                        );
+                                        if (timeErr != null) {
                                           setModalState(
-                                            () => errorText =
-                                                'Giờ kết thúc phải sau giờ bắt đầu.',
+                                            () => errorText = timeErr,
                                           );
                                           return;
                                         }
@@ -445,6 +471,15 @@ class SharedWorkspaceBody extends StatefulWidget {
                                           hasTimeRange ? fmt(startTime!) : '';
                                       final endStr =
                                           hasTimeRange ? fmt(endTime!) : '';
+                                      final dayTimeRanges =
+                                          ScheduleDaysAndTimeSection
+                                              .buildDayTimeRangesMap(
+                                        startTime: startTime,
+                                        endTime: endTime,
+                                        usePerDayTimes: usePerDayTimes,
+                                        selectedDays: repeatDays,
+                                        perDayTimes: perDayTimes,
+                                      );
                                       if (isEditing) {
                                         final wsProvider =
                                             context.read<WorkspaceProvider>();
@@ -457,11 +492,11 @@ class SharedWorkspaceBody extends StatefulWidget {
                                               existing: existingSchedule,
                                               title: titleCtrl.text.trim(),
                                               date: selectedDate,
-                                              isRecurring:
-                                                  sortedRepeat.isNotEmpty,
+                                              isRecurring: isRecurring,
                                               repeatDays: sortedRepeat,
                                               startTime: startStr,
                                               endTime: endStr,
+                                              dayTimeRanges: dayTimeRanges,
                                               location:
                                                   locationCtrl.text.trim(),
                                               note: noteCtrl.text.trim(),
@@ -495,11 +530,11 @@ class SharedWorkspaceBody extends StatefulWidget {
                                                   overview.workspace.id,
                                               title: titleCtrl.text.trim(),
                                               date: selectedDate,
-                                              isRecurring:
-                                                  sortedRepeat.isNotEmpty,
+                                              isRecurring: isRecurring,
                                               repeatDays: sortedRepeat,
                                               startTime: startStr,
                                               endTime: endStr,
+                                              dayTimeRanges: dayTimeRanges,
                                               location:
                                                   locationCtrl.text.trim(),
                                               note: noteCtrl.text.trim(),
@@ -1685,9 +1720,15 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
     }
 
     final isoSelected = ScheduleModel.formatIsoDate(widget.selectedDate);
+    final selectedWeekday = widget.selectedDate.weekday;
     final daySchedules = overview.schedules
         .where((s) => s.occursOnDate(widget.selectedDate))
-        .toList();
+        .toList()
+      ..sort(
+        (a, b) => a
+            .startTimeForWeekday(selectedWeekday)
+            .compareTo(b.startTimeForWeekday(selectedWeekday)),
+      );
     final dayNotes = overview.notes
         .where((n) => n.scheduleDate == null || n.scheduleDate == isoSelected)
         .toList();
@@ -1903,18 +1944,21 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
                                 runSpacing: 4,
                                 crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
-                                  if (s.hasTimeRange)
+                                  if (s.timeRangeForWeekday(selectedWeekday) !=
+                                      null)
                                     ShadBadge.secondary(
                                       child: Text(
-                                        '${s.startTime} - ${s.endTime}',
+                                        s
+                                            .timeRangeForWeekday(
+                                              selectedWeekday,
+                                            )!
+                                            .formatted,
                                       ),
                                     ),
                                   if (s.hasRepeatDays)
                                     ShadBadge.outline(
                                       child: Text(
-                                        ScheduleModel.formatRepeatDaysLabel(
-                                          s.effectiveRepeatDays,
-                                        ),
+                                        s.repeatBadgeLabel,
                                         style: const TextStyle(fontSize: 10.5),
                                       ),
                                     ),

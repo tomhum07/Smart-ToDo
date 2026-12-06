@@ -20,6 +20,11 @@ public record UpdateWorkspaceSettingsRequest(
     bool AllowMembersEditTasks
 );
 
+public record DayTimeRangeDto(
+    string StartTime,
+    string EndTime
+);
+
 public record UpsertScheduleRequest(
     string Title,
     int DayOfWeek,
@@ -33,7 +38,8 @@ public record UpsertScheduleRequest(
     string? CreatedByName,
     List<int>? RepeatDays = null,
     long? DueDate = null,
-    int RemindBeforeMinutes = 10
+    int RemindBeforeMinutes = 10,
+    Dictionary<string, DayTimeRangeDto>? DayTimeRanges = null
 );
 
 public record UpsertTaskRequest(
@@ -89,6 +95,7 @@ public record WorkspaceScheduleDto(
     List<int> RepeatDays,
     string StartTime,
     string EndTime,
+    Dictionary<string, DayTimeRangeDto> DayTimeRanges,
     string Location,
     string Note,
     string ColorHex,

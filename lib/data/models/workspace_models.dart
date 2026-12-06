@@ -108,6 +108,7 @@ class WorkspaceSchedule {
   final List<int> repeatDays;
   final String startTime;
   final String endTime;
+  final Map<int, DayTimeRange> dayTimeRanges;
   final String location;
   final String note;
   final String colorHex;
@@ -126,6 +127,7 @@ class WorkspaceSchedule {
     this.repeatDays = const [],
     this.startTime = '',
     this.endTime = '',
+    this.dayTimeRanges = const {},
     this.location = '',
     this.note = '',
     this.colorHex = '#DBEAFE',
@@ -138,6 +140,26 @@ class WorkspaceSchedule {
   bool get hasTimeRange =>
       startTime.trim().isNotEmpty && endTime.trim().isNotEmpty;
 
+  bool get hasCustomDayTimeRanges => dayTimeRanges.isNotEmpty;
+
+  DayTimeRange? timeRangeForWeekday(int weekday) {
+    final custom = dayTimeRanges[weekday];
+    if (custom != null && custom.isValid) return custom;
+    if (hasTimeRange) {
+      return DayTimeRange(startTime: startTime, endTime: endTime);
+    }
+    return null;
+  }
+
+  bool hasTimeRangeForWeekday(int weekday) =>
+      timeRangeForWeekday(weekday) != null;
+
+  String startTimeForWeekday(int weekday) =>
+      timeRangeForWeekday(weekday)?.startTime ?? startTime;
+
+  String endTimeForWeekday(int weekday) =>
+      timeRangeForWeekday(weekday)?.endTime ?? endTime;
+
   List<int> get effectiveRepeatDays {
     if (repeatDays.isNotEmpty) return repeatDays;
     if (isRecurring) return [dayOfWeek];
@@ -146,13 +168,37 @@ class WorkspaceSchedule {
 
   bool get hasRepeatDays => effectiveRepeatDays.isNotEmpty;
 
-  bool occursOnDate(DateTime date) {
-    if (repeatDays.isNotEmpty) return repeatDays.contains(date.weekday);
-    if (isRecurring) return dayOfWeek == date.weekday;
+  String get repeatBadgeLabel {
+    final days = effectiveRepeatDays;
+    if (days.isEmpty) return '';
+    final daysText = ScheduleModel.formatRepeatDaysLabel(days);
+    return isRecurring ? 'Hằng tuần • $daysText' : 'Tuần này • $daysText';
+  }
+
+  DateTime _anchorDate() {
     if (scheduleDate != null && scheduleDate!.isNotEmpty) {
-      return scheduleDate == ScheduleModel.formatIsoDate(date);
+      final parsed = DateTime.tryParse(scheduleDate!);
+      if (parsed != null) return parsed;
     }
-    return dayOfWeek == date.weekday;
+    final created = updatedAt > 0
+        ? DateTime.fromMillisecondsSinceEpoch(updatedAt)
+        : DateTime.now();
+    return ScheduleModel.mondayOf(created)
+        .add(Duration(days: dayOfWeek - 1));
+  }
+
+  bool occursOnDate(DateTime date) {
+    if (isRecurring) {
+      final days = repeatDays.isNotEmpty ? repeatDays : [dayOfWeek];
+      return days.contains(date.weekday);
+    }
+    final anchor = _anchorDate();
+    if (repeatDays.isNotEmpty) {
+      return ScheduleModel.mondayOf(anchor) == ScheduleModel.mondayOf(date) &&
+          repeatDays.contains(date.weekday);
+    }
+    return ScheduleModel.formatIsoDate(anchor) ==
+        ScheduleModel.formatIsoDate(date);
   }
 
   WorkspaceSchedule copyWith({
@@ -163,6 +209,7 @@ class WorkspaceSchedule {
     List<int>? repeatDays,
     String? startTime,
     String? endTime,
+    Map<int, DayTimeRange>? dayTimeRanges,
     String? location,
     String? note,
     String? colorHex,
@@ -181,6 +228,7 @@ class WorkspaceSchedule {
       repeatDays: repeatDays ?? this.repeatDays,
       startTime: startTime ?? this.startTime,
       endTime: endTime ?? this.endTime,
+      dayTimeRanges: dayTimeRanges ?? this.dayTimeRanges,
       location: location ?? this.location,
       note: note ?? this.note,
       colorHex: colorHex ?? this.colorHex,
@@ -207,6 +255,7 @@ class WorkspaceSchedule {
           : (isRec ? [day] : const []),
       startTime: (json['startTime'] as String?) ?? '',
       endTime: (json['endTime'] as String?) ?? '',
+      dayTimeRanges: ScheduleModel.parseDayTimeRanges(json['dayTimeRanges']),
       location: (json['location'] as String?) ?? '',
       note: (json['note'] as String?) ?? '',
       colorHex: (json['colorHex'] as String?) ?? '#DBEAFE',

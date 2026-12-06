@@ -120,7 +120,11 @@ class ScheduleProvider extends ChangeNotifier {
 
   List<ScheduleModel> schedulesForDate(DateTime date) {
     final list = _schedules.where((s) => s.occursOnDate(date)).toList();
-    list.sort((a, b) => a.startTime.compareTo(b.startTime));
+    list.sort(
+      (a, b) => a
+          .startTimeForWeekday(date.weekday)
+          .compareTo(b.startTimeForWeekday(date.weekday)),
+    );
     return list;
   }
 
@@ -163,6 +167,7 @@ class ScheduleProvider extends ChangeNotifier {
     List<int> repeatDays = const [],
     String startTime = '',
     String endTime = '',
+    Map<int, DayTimeRange> dayTimeRanges = const {},
     String location = '',
     String note = '',
     required String colorHex,
@@ -183,10 +188,11 @@ class ScheduleProvider extends ChangeNotifier {
       title: title.trim(),
       dayOfWeek: targetDate.weekday,
       scheduleDate: isoDate,
-      isRecurring: isRecurring || normalizedRepeat.isNotEmpty,
+      isRecurring: isRecurring,
       repeatDays: normalizedRepeat,
       startTime: startTime.trim(),
       endTime: endTime.trim(),
+      dayTimeRanges: Map<int, DayTimeRange>.from(dayTimeRanges),
       location: location.trim(),
       note: note.trim(),
       colorHex: colorHex,

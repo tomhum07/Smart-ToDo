@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/remote/firebase_auth_service.dart';
 import '../data/remote/firebase_sync_service.dart';
+import '../data/services/fcm_service.dart';
 
 /// Quản lý trạng thái xác thực người dùng (Đăng nhập, Đăng ký, Quên/Đổi mật khẩu).
 class AuthProvider extends ChangeNotifier {
@@ -246,6 +247,9 @@ class AuthProvider extends ChangeNotifier {
     final uid = effectiveUserId;
     _isLocalGuestMode = false;
     _errorMessage = null;
+
+    // Gỡ FCM token của thiết bị khỏi Backend để không nhận nhầm thông báo của tài khoản cũ
+    unawaited(FcmService.instance.unregisterCurrentToken());
 
     // Đồng bộ nhanh dữ liệu chưa đẩy (tối đa 2 giây) và không bao giờ chặn đăng xuất nếu lỗi/offline.
     if (isFirebaseReady && uid != 'local_guest_user') {

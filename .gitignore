@@ -60,6 +60,7 @@ Thumbs.db
 .env
 .env.*
 android/app/google-services.json
+*firebase-adminsdk*.json
 ios/Runner/GoogleService-Info.plist
 lib/firebase_options.dart
 android/key.properties

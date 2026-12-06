@@ -99,6 +99,11 @@ public class WorkspaceSchedule
     [MaxLength(10)]
     public string EndTime { get; set; } = string.Empty;
 
+    /// <summary>
+    /// JSON map lưu khung giờ riêng theo từng thứ trong tuần (key "1".."7" -> {"startTime":"07:00","endTime":"11:00"}).
+    /// </summary>
+    public string DayTimeRangesJson { get; set; } = "{}";
+
     [MaxLength(200)]
     public string Location { get; set; } = string.Empty;
 
@@ -189,6 +194,27 @@ public class WorkspaceNote
     public string AuthorName { get; set; } = string.Empty;
 
     public string ImageUrlsJson { get; set; } = "[]";
+
+    public long UpdatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+}
+
+/// <summary>
+/// Lưu FCM Device Token của từng người dùng để Backend đẩy thông báo khi app ở nền/tắt.
+/// </summary>
+public class UserDeviceToken
+{
+    [Key]
+    [MaxLength(64)]
+    public string Id { get; set; } = Guid.NewGuid().ToString();
+
+    [Required, MaxLength(128)]
+    public string UserUid { get; set; } = string.Empty;
+
+    [Required, MaxLength(512)]
+    public string FcmToken { get; set; } = string.Empty;
+
+    [MaxLength(32)]
+    public string Platform { get; set; } = "android";
 
     public long UpdatedAt { get; set; } = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 }

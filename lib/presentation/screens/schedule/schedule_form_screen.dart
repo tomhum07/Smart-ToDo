@@ -10,6 +10,7 @@ import '../../../data/models/schedule_model.dart';
 import '../../../providers/auth_provider.dart';
 import '../../../providers/schedule_provider.dart';
 import '../../widgets/compact_picker_field.dart';
+import '../../widgets/schedule_days_time_section.dart';
 
 /// Màn hình Thêm / Chỉnh sửa Mục lớn (Cá nhân):
 /// - Khung giờ mặc định không có (tùy chọn bật thêm)
@@ -31,8 +32,11 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
 
   late DateTime _selectedDate;
   late Set<int> _repeatDays;
+  late bool _isRecurring;
   TimeOfDay? _startTime;
   TimeOfDay? _endTime;
+  late bool _usePerDayTimes;
+  final Map<int, ({TimeOfDay start, TimeOfDay end})> _perDayTimes = {};
   DateTime? _dueDate;
   late int _remindBeforeMinutes;
   late int _repeatCount;
@@ -57,9 +61,23 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
             : null) ??
         defaultDate;
     _repeatDays = Set<int>.from(s?.effectiveRepeatDays ?? const []);
+    _isRecurring = s?.isRecurring ?? false;
     if (s != null && s.hasTimeRange) {
       _startTime = _parseTime(s.startTime);
       _endTime = _parseTime(s.endTime);
+    } else if (s != null && s.hasCustomDayTimeRanges) {
+      final first = s.dayTimeRanges.values.first;
+      _startTime = _parseTime(first.startTime);
+      _endTime = _parseTime(first.endTime);
+    }
+    _usePerDayTimes = s != null && s.hasCustomDayTimeRanges;
+    if (s != null && s.hasCustomDayTimeRanges) {
+      for (final entry in s.dayTimeRanges.entries) {
+        _perDayTimes[entry.key] = (
+          start: _parseTime(entry.value.startTime),
+          end: _parseTime(entry.value.endTime),
+        );
+      }
     }
     _dueDate = s?.dueDate != null
         ? DateTime.fromMillisecondsSinceEpoch(s!.dueDate!)
@@ -175,12 +193,15 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
     }
 
     if (_hasTimeRange) {
-      final startMinutes = _startTime!.hour * 60 + _startTime!.minute;
-      final endMinutes = _endTime!.hour * 60 + _endTime!.minute;
-      if (endMinutes <= startMinutes) {
-        setState(
-          () => _validationError = 'Giờ kết thúc phải sau giờ bắt đầu.',
-        );
+      final timeErr = ScheduleDaysAndTimeSection.validateTimes(
+        startTime: _startTime,
+        endTime: _endTime,
+        usePerDayTimes: _usePerDayTimes,
+        selectedDays: _repeatDays,
+        perDayTimes: _perDayTimes,
+      );
+      if (timeErr != null) {
+        setState(() => _validationError = timeErr);
         return;
       }
     }
@@ -192,6 +213,13 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
 
     final auth = context.read<AuthProvider>();
     final scheduleProvider = context.read<ScheduleProvider>();
+    final dayTimeRanges = ScheduleDaysAndTimeSection.buildDayTimeRangesMap(
+      startTime: _startTime,
+      endTime: _endTime,
+      usePerDayTimes: _usePerDayTimes,
+      selectedDays: _repeatDays,
+      perDayTimes: _perDayTimes,
+    );
 
     try {
       await scheduleProvider.saveSchedule(
@@ -200,10 +228,11 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
         title: title,
         dayOfWeek: _selectedDate.weekday,
         scheduleDate: _selectedDate,
-        isRecurring: _repeatDays.isNotEmpty,
+        isRecurring: _isRecurring,
         repeatDays: _repeatDays.toList()..sort(),
         startTime: _hasTimeRange ? _formatTime(_startTime!) : '',
         endTime: _hasTimeRange ? _formatTime(_endTime!) : '',
+        dayTimeRanges: dayTimeRanges,
         location: _locationController.text.trim(),
         note: _noteController.text.trim(),
         colorHex: _colorHex,
@@ -305,99 +334,90 @@ class _ScheduleFormScreenState extends State<ScheduleFormScreen> {
                     ),
                     const SizedBox(height: 14),
 
-                    // Lặp lại theo từng ngày (kiểu báo thức)
-                    RepeatDaysSelector(
+                    // Chọn các thứ, công tắc lặp hằng tuần & khung giờ (chung hoặc riêng từng thứ)
+                    ScheduleDaysAndTimeSection(
                       selectedDays: _repeatDays,
                       onToggleDay: (day) {
                         setState(() {
                           if (_repeatDays.contains(day)) {
                             _repeatDays.remove(day);
+                            _perDayTimes.remove(day);
+                            if (_repeatDays.length < 2) {
+                              _usePerDayTimes = false;
+                            }
                           } else {
                             _repeatDays.add(day);
+                            if (_hasTimeRange && !_perDayTimes.containsKey(day)) {
+                              _perDayTimes[day] = (
+                                start: _startTime!,
+                                end: _endTime!,
+                              );
+                            }
                           }
                         });
                       },
+                      isRecurring: _isRecurring,
+                      onRecurringChanged: (v) =>
+                          setState(() => _isRecurring = v),
+                      startTime: _startTime,
+                      endTime: _endTime,
+                      onAddDefaultTime: () {
+                        setState(() {
+                          _startTime = const TimeOfDay(hour: 7, minute: 30);
+                          _endTime = const TimeOfDay(hour: 9, minute: 30);
+                        });
+                      },
+                      onRemoveTime: () {
+                        setState(() {
+                          _startTime = null;
+                          _endTime = null;
+                          _usePerDayTimes = false;
+                          _perDayTimes.clear();
+                        });
+                      },
+                      onPickDefaultStart: () => _pickTime(isStart: true),
+                      onPickDefaultEnd: () => _pickTime(isStart: false),
+                      usePerDayTimes: _usePerDayTimes,
+                      onUsePerDayTimesChanged: (v) {
+                        setState(() {
+                          _usePerDayTimes = v;
+                          if (v && _hasTimeRange) {
+                            for (final d in _repeatDays) {
+                              _perDayTimes.putIfAbsent(
+                                d,
+                                () => (start: _startTime!, end: _endTime!),
+                              );
+                            }
+                          }
+                        });
+                      },
+                      perDayTimes: _perDayTimes,
+                      onPickDayTime: (day, isStart) async {
+                        FocusScope.of(context).unfocus();
+                        final current = _perDayTimes[day] ??
+                            (
+                              start: _startTime ??
+                                  const TimeOfDay(hour: 7, minute: 30),
+                              end: _endTime ??
+                                  const TimeOfDay(hour: 9, minute: 30),
+                            );
+                        final picked = await showTimePicker(
+                          context: context,
+                          initialTime: isStart ? current.start : current.end,
+                          builder: (c, child) => MediaQuery(
+                            data: MediaQuery.of(c)
+                                .copyWith(alwaysUse24HourFormat: true),
+                            child: child!,
+                          ),
+                        );
+                        if (picked == null || !mounted) return;
+                        setState(() {
+                          _perDayTimes[day] = isStart
+                              ? (start: picked, end: current.end)
+                              : (start: current.start, end: picked);
+                        });
+                      },
                     ),
-                    const SizedBox(height: 14),
-
-                    // Khung giờ (mặc định không có, tùy chọn thêm)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Khung giờ (tùy chọn)',
-                          style: shadTheme.textTheme.muted.copyWith(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (_hasTimeRange)
-                          ShadButton.ghost(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 2,
-                            ),
-                            onPressed: () {
-                              HapticFeedback.selectionClick();
-                              setState(() {
-                                _startTime = null;
-                                _endTime = null;
-                              });
-                            },
-                            child: const Text(
-                              'Bỏ khung giờ',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    if (!_hasTimeRange)
-                      ShadButton.outline(
-                        onPressed: () {
-                          HapticFeedback.selectionClick();
-                          setState(() {
-                            _startTime = const TimeOfDay(hour: 7, minute: 30);
-                            _endTime = const TimeOfDay(hour: 9, minute: 30);
-                          });
-                        },
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(LucideIcons.clock, size: 15),
-                            SizedBox(width: 8),
-                            Text('Thêm khung giờ'),
-                          ],
-                        ),
-                      )
-                    else
-                      Row(
-                        children: [
-                          Expanded(
-                            child: ShadButton.outline(
-                              onPressed: () => _pickTime(isStart: true),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  'Bắt đầu: ${_formatTime(_startTime!)}',
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: ShadButton.outline(
-                              onPressed: () => _pickTime(isStart: false),
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  'Kết thúc: ${_formatTime(_endTime!)}',
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
                     const SizedBox(height: 14),
 
                     // Hạn chót & Thời gian thông báo (như phần Công việc)
