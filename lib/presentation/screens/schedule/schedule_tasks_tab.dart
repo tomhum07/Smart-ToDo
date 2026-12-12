@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -12,6 +14,7 @@ import '../../../providers/auth_provider.dart';
 import '../../../providers/schedule_provider.dart';
 import '../../../providers/task_provider.dart';
 import '../../../providers/workspace_provider.dart';
+import '../../widgets/christmas_overlay.dart';
 import '../../widgets/deadline_alert_banner.dart';
 import '../../widgets/filter_bar_widget.dart';
 import '../../widgets/shared_workspace_body.dart';
@@ -33,6 +36,12 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
   final ValueNotifier<bool> _showScrollToTop = ValueNotifier<bool>(false);
 
   final Set<String> _expandedScheduleIds = <String>{};
+  final Map<String, GlobalKey> _taskItemKeys = <String, GlobalKey>{};
+  final ValueNotifier<({String taskId, int nonce})?> _workspaceFocusRequest =
+      ValueNotifier<({String taskId, int nonce})?>(null);
+  String? _highlightedTaskId;
+  Timer? _highlightTimer;
+  int _focusNonce = 0;
 
   @override
   void initState() {
@@ -77,11 +86,127 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
 
   @override
   void dispose() {
+    _highlightTimer?.cancel();
+    _workspaceFocusRequest.dispose();
     _searchController.dispose();
     _personalScrollController.dispose();
     _workspaceScrollController.dispose();
     _showScrollToTop.dispose();
     super.dispose();
+  }
+
+  DateTime? _resolveScheduleJumpDate(
+    ScheduleModel schedule,
+    DateTime currentSelected,
+  ) {
+    if (schedule.occursOnDate(currentSelected)) return null;
+    if (schedule.scheduleDate != null && schedule.scheduleDate!.isNotEmpty) {
+      final parsed = DateTime.tryParse(schedule.scheduleDate!);
+      if (parsed != null && schedule.occursOnDate(parsed)) return parsed;
+    }
+    final targetWeekday = schedule.repeatDays.isNotEmpty
+        ? schedule.repeatDays.first
+        : schedule.dayOfWeek;
+    final monday = currentSelected.subtract(
+      Duration(days: currentSelected.weekday - 1),
+    );
+    return monday.add(Duration(days: (targetWeekday - 1).clamp(0, 6)));
+  }
+
+  void _focusUrgentTask(TaskModel task, bool isPersonalWorkspace) {
+    final taskProvider = context.read<TaskProvider>();
+    final scheduleProvider = context.read<ScheduleProvider>();
+
+    if (isPersonalWorkspace) {
+      // Bỏ lọc / tìm kiếm nếu đang ẩn công việc cần nhảy tới
+      if (taskProvider.searchQuery.isNotEmpty ||
+          taskProvider.activeFilterCount > 0) {
+        _searchController.clear();
+        taskProvider.resetFilters();
+      }
+
+      if (task.scheduleId != null && task.scheduleId!.isNotEmpty) {
+        final parentSchedule = scheduleProvider.allSchedules
+            .where((s) => s.id == task.scheduleId)
+            .firstOrNull;
+        if (parentSchedule != null) {
+          final jumpDate = _resolveScheduleJumpDate(
+            parentSchedule,
+            scheduleProvider.selectedDate,
+          );
+          if (jumpDate != null) {
+            scheduleProvider.jumpToDate(jumpDate);
+          }
+          _expandedScheduleIds.add(parentSchedule.id);
+        }
+      }
+
+      _highlightTimer?.cancel();
+      setState(() {
+        _highlightedTaskId = task.id;
+      });
+      _highlightTimer = Timer(const Duration(milliseconds: 2400), () {
+        if (mounted && _highlightedTaskId == task.id) {
+          setState(() => _highlightedTaskId = null);
+        }
+      });
+
+      _scrollToPersonalTask(task.id);
+    } else {
+      final overview = context.read<WorkspaceProvider>().activeOverview;
+      if (overview != null &&
+          task.scheduleId != null &&
+          task.scheduleId!.isNotEmpty) {
+        final parentWsSchedule = overview.schedules
+            .where((s) => s.id == task.scheduleId)
+            .firstOrNull;
+        if (parentWsSchedule != null &&
+            !parentWsSchedule.occursOnDate(scheduleProvider.selectedDate)) {
+          final parsed = parentWsSchedule.scheduleDate != null
+              ? DateTime.tryParse(parentWsSchedule.scheduleDate!)
+              : null;
+          if (parsed != null) {
+            scheduleProvider.jumpToDate(parsed);
+          } else {
+            final days = parentWsSchedule.effectiveRepeatDays;
+            final targetWd =
+                days.isNotEmpty ? days.first : parentWsSchedule.dayOfWeek;
+            final monday = scheduleProvider.selectedDate.subtract(
+              Duration(days: scheduleProvider.selectedDate.weekday - 1),
+            );
+            scheduleProvider.jumpToDate(
+              monday.add(Duration(days: (targetWd - 1).clamp(0, 6))),
+            );
+          }
+        }
+      }
+      _workspaceFocusRequest.value = (
+        taskId: task.id,
+        nonce: ++_focusNonce,
+      );
+    }
+  }
+
+  void _scrollToPersonalTask(String taskId, {int attempt = 0}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _taskItemKeys[taskId]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+          alignment: 0.25,
+        );
+        return;
+      }
+      if (attempt == 0 && _personalScrollController.positions.length == 1) {
+        _personalScrollController.jumpTo(
+          _personalScrollController.position.maxScrollExtent,
+        );
+        _scrollToPersonalTask(taskId, attempt: 1);
+      }
+    });
   }
 
   Future<void> _refreshWorkspaces() async {
@@ -521,7 +646,9 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
         maxWidth: 860,
         child: Column(
           children: [
-            const DeadlineAlertBanner(),
+            DeadlineAlertBanner(
+              onTapUrgentTask: _focusUrgentTask,
+            ),
 
             // 1. Thanh chọn Workspace
             Padding(
@@ -836,6 +963,7 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
                       key: ValueKey('ws_${activeWorkspace.id}'),
                       selectedDate: selectedDate,
                       scrollController: _workspaceScrollController,
+                      focusTaskRequest: _workspaceFocusRequest,
                     )
                   : (scheduleProvider.isLoading && taskProvider.isLoading)
                       ? const Center(
@@ -879,6 +1007,9 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
                             weekday: scheduleProvider.selectedDate.weekday,
                             childTasks: childTasks,
                             isExpanded: isExpanded,
+                            highlightedTaskId: _highlightedTaskId,
+                            taskKeyBuilder: (id) =>
+                                _taskItemKeys.putIfAbsent(id, () => GlobalKey()),
                             onToggleExpand: () {
                               setState(() {
                                 if (isExpanded) {
@@ -950,6 +1081,11 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
                       else
                         ...standaloneTasks.map((task) {
                           return _StandaloneTaskCard(
+                            itemKey: _taskItemKeys.putIfAbsent(
+                              task.id,
+                              () => GlobalKey(),
+                            ),
+                            isHighlighted: _highlightedTaskId == task.id,
                             task: task,
                             onToggle: () =>
                                 taskProvider.toggleTaskCompletion(task),
@@ -985,11 +1121,13 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
               );
             },
           ),
-          FloatingActionButton(
-            heroTag: 'unified_add_btn',
-            tooltip: 'Thêm mới',
-            onPressed: _showAddOptionsSheet,
-            child: const Icon(LucideIcons.plus),
+          ChristmasSnowCapFab(
+            child: FloatingActionButton(
+              heroTag: 'unified_add_btn',
+              tooltip: 'Thêm mới',
+              onPressed: _showAddOptionsSheet,
+              child: const Icon(LucideIcons.plus),
+            ),
           ),
         ],
       ),
@@ -1003,6 +1141,8 @@ class _ScheduleParentCard extends StatelessWidget {
   final int weekday;
   final List<TaskModel> childTasks;
   final bool isExpanded;
+  final String? highlightedTaskId;
+  final GlobalKey Function(String taskId) taskKeyBuilder;
   final VoidCallback onToggleExpand;
   final VoidCallback onOpenDetail;
   final VoidCallback onAddSubtask;
@@ -1015,6 +1155,8 @@ class _ScheduleParentCard extends StatelessWidget {
     required this.weekday,
     required this.childTasks,
     required this.isExpanded,
+    required this.highlightedTaskId,
+    required this.taskKeyBuilder,
     required this.onToggleExpand,
     required this.onOpenDetail,
     required this.onAddSubtask,
@@ -1193,56 +1335,84 @@ class _ScheduleParentCard extends StatelessWidget {
                           else
                             ...childTasks.map((task) {
                               final isDone = task.isCompleted;
-                              return SwipeToDeleteTile(
-                                key: ValueKey('swipe_child_${task.id}'),
-                                actionWidth: 72,
-                                showIcon: false,
-                                borderRadius: const BorderRadius.all(
-                                  Radius.circular(8),
-                                ),
-                                onDelete: () => onDeleteTask(task),
-                                child: ColoredBox(
-                                  color: shadTheme.colorScheme.card,
-                                  child: AnimatedOpacity(
-                                    duration: const Duration(milliseconds: 180),
-                                    opacity: isDone ? 0.48 : 1.0,
-                                    child: Row(
-                                      children: [
-                                        Checkbox(
-                                          visualDensity: VisualDensity.compact,
-                                          value: isDone,
-                                          onChanged: (_) => onToggleTask(task),
-                                        ),
-                                        Expanded(
-                                          child: Text(
-                                            task.title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: shadTheme.textTheme.small
-                                                .copyWith(
-                                              decoration: isDone
-                                                  ? TextDecoration.lineThrough
-                                                  : null,
-                                            ),
+                              final isHighlighted =
+                                  highlightedTaskId == task.id;
+                              return KeyedSubtree(
+                                key: taskKeyBuilder(task.id),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 260),
+                                  decoration: isHighlighted
+                                      ? BoxDecoration(
+                                          color: const Color(0xFFDC2626)
+                                              .withValues(alpha: 0.14),
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          border: Border.all(
+                                            color: const Color(0xFFDC2626)
+                                                .withValues(alpha: 0.75),
+                                            width: 1.4,
                                           ),
-                                        ),
-                                        if (task.dueDate != null)
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              right: 4,
+                                        )
+                                      : null,
+                                  child: SwipeToDeleteTile(
+                                    key: ValueKey('swipe_child_${task.id}'),
+                                    actionWidth: 72,
+                                    showIcon: false,
+                                    borderRadius: const BorderRadius.all(
+                                      Radius.circular(8),
+                                    ),
+                                    onDelete: () => onDeleteTask(task),
+                                    child: ColoredBox(
+                                      color: isHighlighted
+                                          ? Colors.transparent
+                                          : shadTheme.colorScheme.card,
+                                      child: AnimatedOpacity(
+                                        duration:
+                                            const Duration(milliseconds: 180),
+                                        opacity: isDone ? 0.48 : 1.0,
+                                        child: Row(
+                                          children: [
+                                            Checkbox(
+                                              visualDensity:
+                                                  VisualDensity.compact,
+                                              value: isDone,
+                                              onChanged: (_) =>
+                                                  onToggleTask(task),
                                             ),
-                                            child: Text(
-                                              DateFormatter.formatTime(
-                                                DateTime
-                                                    .fromMillisecondsSinceEpoch(
-                                                  task.dueDate!,
+                                            Expanded(
+                                              child: Text(
+                                                task.title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: shadTheme.textTheme.small
+                                                    .copyWith(
+                                                  decoration: isDone
+                                                      ? TextDecoration
+                                                          .lineThrough
+                                                      : null,
                                                 ),
                                               ),
-                                              style: shadTheme.textTheme.muted
-                                                  .copyWith(fontSize: 11),
                                             ),
-                                          ),
-                                      ],
+                                            if (task.dueDate != null)
+                                              Padding(
+                                                padding: const EdgeInsets.only(
+                                                  right: 4,
+                                                ),
+                                                child: Text(
+                                                  DateFormatter.formatTime(
+                                                    DateTime
+                                                        .fromMillisecondsSinceEpoch(
+                                                      task.dueDate!,
+                                                    ),
+                                                  ),
+                                                  style: shadTheme
+                                                      .textTheme.muted
+                                                      .copyWith(fontSize: 11),
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1283,12 +1453,16 @@ class _ScheduleParentCard extends StatelessWidget {
 }
 
 class _StandaloneTaskCard extends StatelessWidget {
+  final GlobalKey? itemKey;
+  final bool isHighlighted;
   final TaskModel task;
   final VoidCallback onToggle;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   const _StandaloneTaskCard({
+    this.itemKey,
+    this.isHighlighted = false,
     required this.task,
     required this.onToggle,
     required this.onEdit,
@@ -1303,20 +1477,35 @@ class _StandaloneTaskCard extends StatelessWidget {
         ? shadTheme.colorScheme.mutedForeground
         : AppColors.priorityColor(task.priority);
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: SwipeToDeleteTile(
-        key: ValueKey('swipe_standalone_${task.id}'),
-        onEdit: onEdit,
-        onDelete: onDelete,
-        child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 200),
-          opacity: isDone ? 0.48 : 1.0,
-          child: ShadCard(
-            radius: BorderRadius.circular(12),
-            backgroundColor: isDone
-                ? shadTheme.colorScheme.muted.withValues(alpha: 0.45)
-                : null,
+    return KeyedSubtree(
+      key: itemKey,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: SwipeToDeleteTile(
+          key: ValueKey('swipe_standalone_${task.id}'),
+          onEdit: onEdit,
+          onDelete: onDelete,
+          child: AnimatedOpacity(
+            duration: const Duration(milliseconds: 200),
+            opacity: isDone ? 0.48 : 1.0,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 260),
+              decoration: isHighlighted
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(
+                        color: const Color(0xFFDC2626).withValues(alpha: 0.85),
+                        width: 1.8,
+                      ),
+                    )
+                  : null,
+              child: ShadCard(
+                radius: BorderRadius.circular(12),
+                backgroundColor: isHighlighted
+                    ? const Color(0xFFDC2626).withValues(alpha: 0.12)
+                    : isDone
+                        ? shadTheme.colorScheme.muted.withValues(alpha: 0.45)
+                        : null,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Row(
               children: [
@@ -1389,6 +1578,8 @@ class _StandaloneTaskCard extends StatelessWidget {
             ),
           ),
         ),
+      ),
+      ),
       ),
     );
   }

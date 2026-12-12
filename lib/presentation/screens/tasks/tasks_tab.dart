@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -7,6 +9,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../data/models/task_model.dart';
 import '../../../providers/task_provider.dart';
+import '../../widgets/christmas_overlay.dart';
 import '../../widgets/deadline_alert_banner.dart';
 import '../../widgets/filter_bar_widget.dart';
 
@@ -22,6 +25,8 @@ class _TasksTabState extends State<TasksTab> {
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
   bool _showScrollToTop = false;
+  String? _highlightedTaskId;
+  Timer? _highlightTimer;
 
   @override
   void initState() {
@@ -38,9 +43,42 @@ class _TasksTabState extends State<TasksTab> {
 
   @override
   void dispose() {
+    _highlightTimer?.cancel();
     _searchController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _focusUrgentTask(TaskModel task, bool _) {
+    final taskProvider = context.read<TaskProvider>();
+    if (taskProvider.searchQuery.isNotEmpty ||
+        taskProvider.activeFilterCount > 0) {
+      _searchController.clear();
+      taskProvider.resetFilters();
+    }
+    _highlightTimer?.cancel();
+    setState(() => _highlightedTaskId = task.id);
+    _highlightTimer = Timer(const Duration(milliseconds: 2400), () {
+      if (mounted && _highlightedTaskId == task.id) {
+        setState(() => _highlightedTaskId = null);
+      }
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final tasks = context.read<TaskProvider>().filteredTasks;
+      final index = tasks.indexWhere((t) => t.id == task.id);
+      if (index >= 0 && _scrollController.hasClients) {
+        final target = (index * 108.0).clamp(
+          0.0,
+          _scrollController.position.maxScrollExtent,
+        );
+        _scrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
   }
 
   Future<void> _confirmDelete(BuildContext context, TaskModel task) async {
@@ -76,7 +114,9 @@ class _TasksTabState extends State<TasksTab> {
     return Scaffold(
       body: Column(
         children: [
-          const DeadlineAlertBanner(),
+          DeadlineAlertBanner(
+            onTapUrgentTask: _focusUrgentTask,
+          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
             child: FilterBarWidget(
@@ -187,6 +227,8 @@ class _TasksTabState extends State<TasksTab> {
                         itemBuilder: (context, index) {
                           return _TaskCardItem(
                             task: tasks[index],
+                            isHighlighted:
+                                _highlightedTaskId == tasks[index].id,
                             onToggle: () => taskProvider
                                 .toggleTaskCompletion(tasks[index]),
                             onEdit: () => Navigator.pushNamed(
@@ -217,11 +259,13 @@ class _TasksTabState extends State<TasksTab> {
             ),
             const SizedBox(height: 8),
           ],
-          FloatingActionButton(
-            heroTag: 'tasks_add_btn',
-            tooltip: 'Thêm việc',
-            onPressed: () => Navigator.pushNamed(context, AppRoutes.taskForm),
-            child: const Icon(LucideIcons.plus),
+          ChristmasSnowCapFab(
+            child: FloatingActionButton(
+              heroTag: 'tasks_add_btn',
+              tooltip: 'Thêm việc',
+              onPressed: () => Navigator.pushNamed(context, AppRoutes.taskForm),
+              child: const Icon(LucideIcons.plus),
+            ),
           ),
         ],
       ),
@@ -265,12 +309,14 @@ class _TasksTabState extends State<TasksTab> {
 
 class _TaskCardItem extends StatelessWidget {
   final TaskModel task;
+  final bool isHighlighted;
   final VoidCallback onToggle;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
   const _TaskCardItem({
     required this.task,
+    this.isHighlighted = false,
     required this.onToggle,
     required this.onEdit,
     required this.onDelete,
@@ -298,8 +344,16 @@ class _TaskCardItem extends StatelessWidget {
         duration: const Duration(milliseconds: 200),
         opacity: isDone ? 0.48 : 1.0,
         child: ShadCard(
-          backgroundColor: isDone
-              ? shadTheme.colorScheme.muted.withValues(alpha: 0.45)
+          backgroundColor: isHighlighted
+              ? const Color(0xFFDC2626).withValues(alpha: 0.14)
+              : isDone
+                  ? shadTheme.colorScheme.muted.withValues(alpha: 0.45)
+                  : null,
+          border: isHighlighted
+              ? ShadBorder.all(
+                  color: const Color(0xFFDC2626).withValues(alpha: 0.8),
+                  width: 1.6,
+                )
               : null,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(

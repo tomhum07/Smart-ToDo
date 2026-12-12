@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -25,11 +27,13 @@ import 'workspace_members_sheet.dart';
 class SharedWorkspaceBody extends StatefulWidget {
   final DateTime selectedDate;
   final ScrollController? scrollController;
+  final ValueListenable<({String taskId, int nonce})?>? focusTaskRequest;
 
   const SharedWorkspaceBody({
     super.key,
     required this.selectedDate,
     this.scrollController,
+    this.focusTaskRequest,
   });
 
   static TimeOfDay _parseTimeOfDay(String hhmm, TimeOfDay fallback) {
@@ -1476,14 +1480,64 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
   bool _onlyMyTasks = false;
   WorkspaceProvider? _wsProvider;
   String? _syncedWorkspaceId;
+  String? _highlightedTaskId;
+  Timer? _highlightTimer;
+  final Map<String, GlobalKey> _taskKeys = <String, GlobalKey>{};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    widget.focusTaskRequest?.addListener(_onFocusTaskRequested);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _ensureRealtimeSync();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant SharedWorkspaceBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusTaskRequest != widget.focusTaskRequest) {
+      oldWidget.focusTaskRequest?.removeListener(_onFocusTaskRequested);
+      widget.focusTaskRequest?.addListener(_onFocusTaskRequested);
+    }
+  }
+
+  void _onFocusTaskRequested() {
+    final req = widget.focusTaskRequest?.value;
+    if (req == null || !mounted) return;
+    _highlightTimer?.cancel();
+    setState(() {
+      if (_onlyMyTasks) _onlyMyTasks = false;
+      _highlightedTaskId = req.taskId;
+    });
+    _highlightTimer = Timer(const Duration(milliseconds: 2400), () {
+      if (mounted && _highlightedTaskId == req.taskId) {
+        setState(() => _highlightedTaskId = null);
+      }
+    });
+    _scrollToTask(req.taskId);
+  }
+
+  void _scrollToTask(String taskId, {int attempt = 0}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _taskKeys[taskId]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+          alignment: 0.25,
+        );
+        return;
+      }
+      final sc = widget.scrollController;
+      if (attempt == 0 && sc != null && sc.positions.length == 1) {
+        sc.jumpTo(sc.position.maxScrollExtent);
+        _scrollToTask(taskId, attempt: 1);
+      }
     });
   }
 
@@ -1509,6 +1563,8 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
 
   @override
   void dispose() {
+    _highlightTimer?.cancel();
+    widget.focusTaskRequest?.removeListener(_onFocusTaskRequested);
     WidgetsBinding.instance.removeObserver(this);
     _wsProvider?.stopRealtimeSync(
       onlyIfWorkspaceId: _syncedWorkspaceId,
@@ -2247,19 +2303,38 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
             ? const Color(0xFFD97706)
             : shadTheme.colorScheme.mutedForeground;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: SwipeToDeleteTile(
-        key: ValueKey('swipe_ws_task_${task.id}'),
-        actionWidth: 74,
-        showIcon: false,
-        borderRadius: const BorderRadius.all(Radius.circular(8)),
-        allowDelete: canModify,
-        onEdit:
-            canModify ? () => _showEditTaskDialog(context, overview, task) : null,
-        onDelete: () => _confirmDeleteTask(workspaceId, task),
-        child: ColoredBox(
-          color: shadTheme.colorScheme.card,
+    final isHighlighted = _highlightedTaskId == task.id;
+    final itemKey = _taskKeys.putIfAbsent(task.id, () => GlobalKey());
+
+    return KeyedSubtree(
+      key: itemKey,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 260),
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        decoration: isHighlighted
+            ? BoxDecoration(
+                color: const Color(0xFFDC2626).withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: const Color(0xFFDC2626).withValues(alpha: 0.75),
+                  width: 1.5,
+                ),
+              )
+            : null,
+        child: SwipeToDeleteTile(
+          key: ValueKey('swipe_ws_task_${task.id}'),
+          actionWidth: 74,
+          showIcon: false,
+          borderRadius: const BorderRadius.all(Radius.circular(8)),
+          allowDelete: canModify,
+          onEdit: canModify
+              ? () => _showEditTaskDialog(context, overview, task)
+              : null,
+          onDelete: () => _confirmDeleteTask(workspaceId, task),
+          child: ColoredBox(
+            color: isHighlighted
+                ? Colors.transparent
+                : shadTheme.colorScheme.card,
           child: AnimatedOpacity(
             duration: const Duration(milliseconds: 180),
             opacity: isDone ? 0.48 : 1.0,
@@ -2391,6 +2466,7 @@ class _SharedWorkspaceBodyState extends State<SharedWorkspaceBody>
             ),
           ),
         ),
+      ),
       ),
     );
   }

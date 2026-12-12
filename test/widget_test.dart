@@ -8,7 +8,7 @@ void main() {
       (tester) async {
     final themeProvider = ThemeProvider();
     await tester.pumpWidget(SmartTodoApp(themeProvider: themeProvider));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Smart Todo'), findsOneWidget);
     expect(find.text('Đăng nhập'), findsWidgets);
@@ -16,7 +16,7 @@ void main() {
     // Chuyển vào chế độ xem trước Offline để kiểm tra 4 Tab hợp nhất
     final previewBtn = find.text('Xem trước Offline');
     await tester.ensureVisible(previewBtn);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.tap(previewBtn);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -42,6 +42,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('Tài khoản'), findsOneWidget);
     expect(find.text('Hệ thống'), findsWidgets);
+    await tester.scrollUntilVisible(
+      find.text('Giao diện Giáng sinh (Noel)'),
+      300,
+    );
+    expect(find.text('Giao diện Giáng sinh (Noel)'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Cập nhật ứng dụng'), 300);
     expect(find.text('Cập nhật ứng dụng'), findsOneWidget);
   });

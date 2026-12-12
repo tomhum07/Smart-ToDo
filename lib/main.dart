@@ -7,6 +7,7 @@ import 'core/routes/app_routes.dart';
 import 'core/theme/app_theme.dart';
 import 'data/services/fcm_service.dart';
 import 'data/services/notification_service.dart';
+import 'presentation/widgets/christmas_overlay.dart';
 import 'providers/auth_provider.dart';
 import 'providers/note_provider.dart';
 import 'providers/schedule_provider.dart';
@@ -95,7 +96,12 @@ class SmartTodoApp extends StatelessWidget {
                 routes: AppRoutes.routes,
                 onGenerateRoute: AppRoutes.onGenerateRoute,
                 builder: (context, child) {
-                  return ShadAppBuilder(child: child!);
+                  return ShadAppBuilder(
+                    child: ChristmasOverlay(
+                      enabled: theme.christmasThemeEnabled,
+                      child: child!,
+                    ),
+                  );
                 },
               );
             },

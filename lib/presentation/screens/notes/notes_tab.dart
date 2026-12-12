@@ -11,6 +11,7 @@ import '../../../core/utils/date_formatter.dart';
 import '../../../core/utils/responsive_layout.dart';
 import '../../../data/models/note_model.dart';
 import '../../../providers/note_provider.dart';
+import '../../widgets/christmas_overlay.dart';
 import '../../widgets/filter_bar_widget.dart';
 import '../../widgets/full_screen_image_viewer.dart';
 import '../../widgets/swipe_to_delete_tile.dart';
@@ -135,11 +136,13 @@ class _NotesTabState extends State<NotesTab> {
           ],
         ),
       ),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'notes_add_btn',
-        tooltip: 'Ghi chú mới',
-        onPressed: () => Navigator.pushNamed(context, AppRoutes.noteEditor),
-        child: const Icon(LucideIcons.plus),
+      floatingActionButton: ChristmasSnowCapFab(
+        child: FloatingActionButton(
+          heroTag: 'notes_add_btn',
+          tooltip: 'Ghi chú mới',
+          onPressed: () => Navigator.pushNamed(context, AppRoutes.noteEditor),
+          child: const Icon(LucideIcons.plus),
+        ),
       ),
     );
   }
