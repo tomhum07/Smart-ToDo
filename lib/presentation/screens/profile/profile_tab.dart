@@ -13,6 +13,7 @@ import '../../../providers/schedule_provider.dart';
 import '../../../providers/task_provider.dart';
 import '../../../providers/theme_provider.dart';
 import '../../../providers/workspace_provider.dart';
+import '../../widgets/christmas_overlay.dart';
 import '../../widgets/update_dialog.dart';
 
 /// Tab Hồ sơ gồm 3 mục:
@@ -274,6 +275,42 @@ class _ProfileTabState extends State<ProfileTab> {
                     ),
                   ),
                 ],
+                const Divider(height: 24),
+
+                // Giao diện Giáng sinh (Noel) - Bật / Tắt hiệu ứng tuyết rơi & phủ tuyết
+                Row(
+                  children: [
+                    Icon(
+                      LucideIcons.snowflake,
+                      size: 18,
+                      color: themeProvider.christmasThemeEnabled
+                          ? (Theme.of(context).brightness == Brightness.dark
+                              ? ChristmasSnowColors.iconAccentDark
+                              : ChristmasSnowColors.iconAccentLight)
+                          : null,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Giao diện Giáng sinh (Noel)'),
+                          Text(
+                            themeProvider.christmasThemeEnabled
+                                ? 'Đang bật hiệu ứng tuyết rơi & phủ tuyết'
+                                : 'Đã tắt hiệu ứng Giáng sinh',
+                            style: shadTheme.textTheme.muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                    ShadSwitch(
+                      value: themeProvider.christmasThemeEnabled,
+                      onChanged: (v) =>
+                          themeProvider.setChristmasThemeEnabled(v),
+                    ),
+                  ],
+                ),
                 const Divider(height: 24),
 
                 // Chế độ Sáng / Tối / Hệ thống

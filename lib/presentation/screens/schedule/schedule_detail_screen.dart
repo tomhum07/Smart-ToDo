@@ -10,6 +10,7 @@ import '../../../data/models/schedule_model.dart';
 import '../../../data/models/task_model.dart';
 import '../../../providers/schedule_provider.dart';
 import '../../../providers/task_provider.dart';
+import '../../widgets/christmas_overlay.dart';
 import '../../widgets/schedule_days_time_section.dart';
 import '../../widgets/swipe_to_delete_tile.dart';
 
@@ -414,14 +415,16 @@ class ScheduleDetailScreen extends StatelessWidget {
         ],
       ),
       ),
-      floatingActionButton: FloatingActionButton(
-        tooltip: 'Thêm việc nhỏ',
-        onPressed: () => Navigator.pushNamed(
-          context,
-          AppRoutes.taskForm,
-          arguments: TaskFormArgs(initialScheduleId: schedule.id),
+      floatingActionButton: ChristmasSnowCapFab(
+        child: FloatingActionButton(
+          tooltip: 'Thêm việc nhỏ',
+          onPressed: () => Navigator.pushNamed(
+            context,
+            AppRoutes.taskForm,
+            arguments: TaskFormArgs(initialScheduleId: schedule.id),
+          ),
+          child: const Icon(LucideIcons.plus),
         ),
-        child: const Icon(LucideIcons.plus),
       ),
     );
   }

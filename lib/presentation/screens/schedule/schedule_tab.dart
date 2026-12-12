@@ -9,6 +9,7 @@ import '../../../data/models/holiday_model.dart';
 import '../../../data/models/schedule_model.dart';
 import '../../../data/remote/holiday_api_service.dart';
 import '../../../providers/schedule_provider.dart';
+import '../../widgets/christmas_overlay.dart';
 import '../../widgets/share_schedule_dialog.dart';
 
 /// Tab Thời khóa biểu: Thanh 7 ngày T2->CN gọn đều trên 1 hàng + Ngày lễ VN (Nager.Date FutureBuilder).
@@ -296,11 +297,13 @@ class _ScheduleTabState extends State<ScheduleTab> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'schedule_add_btn',
-        tooltip: 'Thêm lịch',
-        onPressed: () => Navigator.pushNamed(context, AppRoutes.scheduleForm),
-        child: const Icon(LucideIcons.plus),
+      floatingActionButton: ChristmasSnowCapFab(
+        child: FloatingActionButton(
+          heroTag: 'schedule_add_btn',
+          tooltip: 'Thêm lịch',
+          onPressed: () => Navigator.pushNamed(context, AppRoutes.scheduleForm),
+          child: const Icon(LucideIcons.plus),
+        ),
       ),
     );
   }

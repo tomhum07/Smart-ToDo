@@ -15,6 +15,7 @@ import '../../../providers/schedule_provider.dart';
 import '../../../providers/task_provider.dart';
 import '../../../providers/theme_provider.dart';
 import '../../../providers/workspace_provider.dart';
+import '../../widgets/christmas_overlay.dart';
 import '../../widgets/update_dialog.dart';
 import '../dashboard/stats_tab.dart';
 import '../notes/notes_tab.dart';
@@ -195,11 +196,43 @@ class _MainShellScreenState extends State<MainShellScreen> {
           children: _tabs,
         );
 
+        final isChristmas = themeProvider.christmasThemeEnabled;
+
+        final bodyWithSnowOverlay = isChristmas
+            ? Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  bodyContent,
+                  const Positioned(
+                    top: -2,
+                    left: 0,
+                    right: 0,
+                    child: ChristmasSnowDriftBar(height: 24),
+                  ),
+                ],
+              )
+            : bodyContent;
+
         return Scaffold(
           appBar: AppBar(
             title: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Text(_titles[_selectedIndex]),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_titles[_selectedIndex]),
+                  if (isChristmas) ...[
+                    const SizedBox(width: 6),
+                    Icon(
+                      LucideIcons.snowflake,
+                      size: 16,
+                      color: isCurrentlyDark
+                          ? ChristmasSnowColors.iconAccentDark
+                          : ChristmasSnowColors.iconAccentLight,
+                    ),
+                  ],
+                ],
+              ),
             ),
             actions: [
               IconButton(
@@ -241,37 +274,52 @@ class _MainShellScreenState extends State<MainShellScreen> {
                       ],
                     ),
                     const VerticalDivider(width: 1),
-                    Expanded(child: bodyContent),
+                    Expanded(child: bodyWithSnowOverlay),
                   ],
                 )
-              : bodyContent,
+              : bodyWithSnowOverlay,
           bottomNavigationBar: isLandscape
               ? null
-              : NavigationBar(
-                  selectedIndex: _selectedIndex,
-                  onDestinationSelected: (i) =>
-                      setState(() => _selectedIndex = i),
-                  destinations: const [
-                    NavigationDestination(
-                      icon: Icon(LucideIcons.calendarCheck2),
-                      label: 'Lịch & Việc',
-                      tooltip: '',
+              : Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    NavigationBar(
+                      selectedIndex: _selectedIndex,
+                      onDestinationSelected: (i) =>
+                          setState(() => _selectedIndex = i),
+                      destinations: const [
+                        NavigationDestination(
+                          icon: Icon(LucideIcons.calendarCheck2),
+                          label: 'Lịch & Việc',
+                          tooltip: '',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(LucideIcons.stickyNote),
+                          label: 'Ghi chú',
+                          tooltip: '',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(LucideIcons.chartColumn),
+                          label: 'Thống kê',
+                          tooltip: '',
+                        ),
+                        NavigationDestination(
+                          icon: Icon(LucideIcons.user),
+                          label: 'Hồ sơ',
+                          tooltip: '',
+                        ),
+                      ],
                     ),
-                    NavigationDestination(
-                      icon: Icon(LucideIcons.stickyNote),
-                      label: 'Ghi chú',
-                      tooltip: '',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(LucideIcons.chartColumn),
-                      label: 'Thống kê',
-                      tooltip: '',
-                    ),
-                    NavigationDestination(
-                      icon: Icon(LucideIcons.user),
-                      label: 'Hồ sơ',
-                      tooltip: '',
-                    ),
+                    if (isChristmas)
+                      const Positioned(
+                        top: -8,
+                        left: 0,
+                        right: 0,
+                        child: ChristmasSnowDriftBar(
+                          height: 10,
+                          inverted: true,
+                        ),
+                      ),
                   ],
                 ),
         );

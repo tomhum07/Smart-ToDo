@@ -9,14 +9,17 @@ class ThemeProvider extends ChangeNotifier {
   static const String _themeModeKey = 'theme_mode_v2';
   static const String _paletteKey = 'color_palette';
   static const String _notificationsEnabledKey = 'notifications_enabled';
+  static const String _christmasThemeEnabledKey = 'christmas_theme_enabled';
 
   ThemeMode _themeMode = ThemeMode.system;
   AppColorPalette _palette = AppColorPalette.zinc;
   bool _notificationsEnabled = true;
+  bool _christmasThemeEnabled = true;
 
   ThemeMode get themeMode => _themeMode;
   AppColorPalette get palette => _palette;
   bool get notificationsEnabled => _notificationsEnabled;
+  bool get christmasThemeEnabled => _christmasThemeEnabled;
 
   bool get isDarkMode => _themeMode == ThemeMode.dark;
 
@@ -46,6 +49,7 @@ class ThemeProvider extends ChangeNotifier {
 
     _palette = AppColorPalette.fromName(prefs.getString(_paletteKey));
     _notificationsEnabled = prefs.getBool(_notificationsEnabledKey) ?? true;
+    _christmasThemeEnabled = prefs.getBool(_christmasThemeEnabledKey) ?? true;
     await NotificationService.instance.setEnabled(_notificationsEnabled);
 
     notifyListeners();
@@ -88,5 +92,14 @@ class ThemeProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_notificationsEnabledKey, enabled);
     await NotificationService.instance.setEnabled(enabled);
+  }
+
+  Future<void> setChristmasThemeEnabled(bool enabled) async {
+    if (_christmasThemeEnabled == enabled) return;
+    _christmasThemeEnabled = enabled;
+    notifyListeners();
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_christmasThemeEnabledKey, enabled);
   }
 }

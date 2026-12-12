@@ -108,9 +108,14 @@ class ScheduleProvider extends ChangeNotifier {
   }
 
   void jumpToToday() {
-    final now = DateTime.now();
-    _focusedWeekStart = _mondayOf(now);
-    _selectedDayOfWeek = now.weekday;
+    jumpToDate(DateTime.now());
+  }
+
+  /// Nhảy nhanh lịch tuần tới đúng ngày [date].
+  void jumpToDate(DateTime date) {
+    final normalized = DateTime(date.year, date.month, date.day);
+    _focusedWeekStart = _mondayOf(normalized);
+    _selectedDayOfWeek = normalized.weekday;
     notifyListeners();
   }
 
