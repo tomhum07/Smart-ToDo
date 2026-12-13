@@ -2,7 +2,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../providers/theme_provider.dart';
 
 /// Bảng màu tuyết đồng bộ 100% với App Icon Giáng sinh:
@@ -713,4 +715,387 @@ class _FabSnowCapPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _FabSnowCapPainter oldDelegate) => false;
+}
+
+/// Nút cuộn lên đầu trang có Easter Egg mùa Giáng sinh:
+/// - Khi bật Theme Noel + chọn bảng màu Xanh lá -> biến thành cây thông Noel
+///   có dãy đèn LED lấp lánh quấn xoắn ốc quanh thân và dấu `^` trắng ở giữa.
+/// - Các trường hợp khác giữ nguyên [FloatingActionButton.small] mặc định.
+class ChristmasScrollToTopButton extends StatelessWidget {
+  final Object heroTag;
+  final VoidCallback onPressed;
+
+  const ChristmasScrollToTopButton({
+    super.key,
+    required this.heroTag,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isTreeEasterEgg = context.select<ThemeProvider, bool>(
+      (p) => p.christmasThemeEnabled && p.palette == AppColorPalette.green,
+    );
+
+    if (!isTreeEasterEgg) {
+      return FloatingActionButton.small(
+        heroTag: heroTag,
+        tooltip: 'Lên đầu trang',
+        onPressed: onPressed,
+        child: const Icon(LucideIcons.arrowUp, size: 18),
+      );
+    }
+
+    return _ChristmasTreeScrollButton(onPressed: onPressed);
+  }
+}
+
+class _ChristmasTreeScrollButton extends StatefulWidget {
+  final VoidCallback onPressed;
+
+  const _ChristmasTreeScrollButton({required this.onPressed});
+
+  @override
+  State<_ChristmasTreeScrollButton> createState() =>
+      _ChristmasTreeScrollButtonState();
+}
+
+class _ChristmasTreeScrollButtonState extends State<_ChristmasTreeScrollButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2400),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Lên đầu trang',
+      child: Material(
+        color: Colors.transparent,
+        child: InkResponse(
+          onTap: widget.onPressed,
+          radius: 30,
+          splashColor: const Color(0x40FDE047),
+          highlightColor: const Color(0x20FDE047),
+          child: SizedBox(
+            width: 52,
+            height: 58,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // Lớp tĩnh: thân cây, 3 tầng lá thông, dây đèn, quả châu, ngôi sao & mũi tên ^
+                const RepaintBoundary(
+                  child: CustomPaint(
+                    isComplex: true,
+                    willChange: false,
+                    painter: _ChristmasTreeBasePainter(),
+                  ),
+                ),
+                // Lớp động siêu nhẹ: chỉ vẽ các bóng đèn lấp lánh (không blur, không rebuild)
+                RepaintBoundary(
+                  child: CustomPaint(
+                    willChange: true,
+                    painter: _ChristmasTreeLightsPainter(
+                      repaintListenable: _controller,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ChristmasTreeBasePainter extends CustomPainter {
+  const _ChristmasTreeBasePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final cx = w * 0.5;
+
+    // 1. Thân gỗ nhỏ ở chân cây
+    final trunkRect = RRect.fromRectAndRadius(
+      Rect.fromCenter(
+        center: Offset(cx, h * 0.89),
+        width: w * 0.17,
+        height: h * 0.14,
+      ),
+      const Radius.circular(2.5),
+    );
+    canvas.drawRRect(
+      trunkRect,
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [Color(0xFF6B3E20), Color(0xFF8B532C), Color(0xFF5A3117)],
+        ).createShader(trunkRect.outerRect),
+    );
+
+    // 2. Ba tầng tán lá thông xếp lớp từ dưới lên trên (tạo chiều sâu 3D)
+    void drawTier({
+      required double topY,
+      required double bottomY,
+      required double halfWidth,
+      required List<Color> colors,
+    }) {
+      final path = Path()
+        ..moveTo(cx, topY)
+        ..quadraticBezierTo(
+          cx + halfWidth * 0.58,
+          topY + (bottomY - topY) * 0.55,
+          cx + halfWidth,
+          bottomY - 2.0,
+        )
+        ..quadraticBezierTo(
+          cx + halfWidth * 0.50,
+          bottomY + 2.8,
+          cx,
+          bottomY + 1.0,
+        )
+        ..quadraticBezierTo(
+          cx - halfWidth * 0.50,
+          bottomY + 2.8,
+          cx - halfWidth,
+          bottomY - 2.0,
+        )
+        ..quadraticBezierTo(
+          cx - halfWidth * 0.58,
+          topY + (bottomY - topY) * 0.55,
+          cx,
+          topY,
+        )
+        ..close();
+
+      // Bóng đổ nhẹ giữa các tầng tán
+      canvas.save();
+      canvas.translate(0, 1.4);
+      canvas.drawPath(path, Paint()..color = const Color(0x45052E16));
+      canvas.restore();
+
+      canvas.drawPath(
+        path,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: colors,
+          ).createShader(
+            Rect.fromLTRB(cx - halfWidth, topY, cx + halfWidth, bottomY + 3),
+          ),
+      );
+    }
+
+    // Tầng dưới cùng
+    drawTier(
+      topY: h * 0.48,
+      bottomY: h * 0.84,
+      halfWidth: w * 0.45,
+      colors: const [Color(0xFF16A34A), Color(0xFF15803D), Color(0xFF14532D)],
+    );
+    // Tầng giữa
+    drawTier(
+      topY: h * 0.31,
+      bottomY: h * 0.64,
+      halfWidth: w * 0.37,
+      colors: const [Color(0xFF22C55E), Color(0xFF16A34A), Color(0xFF15803D)],
+    );
+    // Tầng đỉnh
+    drawTier(
+      topY: h * 0.16,
+      bottomY: h * 0.44,
+      halfWidth: w * 0.27,
+      colors: const [Color(0xFF4ADE80), Color(0xFF22C55E), Color(0xFF16A34A)],
+    );
+
+    // 3. Dây đèn vàng mảnh quấn xoắn ốc 3 vòng quanh thân cây
+    final wirePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.round
+      ..color = const Color(0xB8FDE68A);
+
+    final garland1 = Path()
+      ..moveTo(cx - w * 0.17, h * 0.34)
+      ..quadraticBezierTo(cx, h * 0.41, cx + w * 0.20, h * 0.36);
+    final garland2 = Path()
+      ..moveTo(cx - w * 0.28, h * 0.53)
+      ..quadraticBezierTo(cx, h * 0.62, cx + w * 0.30, h * 0.55);
+    final garland3 = Path()
+      ..moveTo(cx - w * 0.38, h * 0.72)
+      ..quadraticBezierTo(cx, h * 0.83, cx + w * 0.38, h * 0.74);
+
+    canvas.drawPath(garland1, wirePaint);
+    canvas.drawPath(garland2, wirePaint);
+    canvas.drawPath(garland3, wirePaint);
+
+    // 4. Vài quả châu nhỏ (đỏ & vàng) có chấm bóng sáng
+    void drawBauble(double x, double y, Color color) {
+      canvas.drawCircle(Offset(x, y), 2.3, Paint()..color = color);
+      canvas.drawCircle(
+        Offset(x - 0.7, y - 0.7),
+        0.75,
+        Paint()..color = const Color(0xDDFFFFFF),
+      );
+    }
+
+    drawBauble(cx + w * 0.14, h * 0.38, const Color(0xFFEF4444));
+    drawBauble(cx - w * 0.21, h * 0.59, const Color(0xFFFACC15));
+    drawBauble(cx + w * 0.23, h * 0.67, const Color(0xFFEF4444));
+    drawBauble(cx - w * 0.24, h * 0.77, const Color(0xFFEF4444));
+    drawBauble(cx + w * 0.26, h * 0.79, const Color(0xFFFACC15));
+
+    // 5. Ngôi sao vàng 5 cánh trên đỉnh cây thông
+    _drawStar(
+      canvas,
+      Offset(cx, h * 0.13),
+      outerR: 6.0,
+      innerR: 2.7,
+      paint: Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFFFEF08A), Color(0xFFFACC15), Color(0xFFD97706)],
+        ).createShader(Rect.fromCircle(center: Offset(cx, h * 0.13), radius: 6)),
+    );
+
+    // 6. Dấu mũi tên `^` trắng gọn nét ở giữa thân cây (nhận diện cuộn lên đầu trang)
+    final chevronPath = Path()
+      ..moveTo(cx - 5.5, h * 0.56)
+      ..lineTo(cx, h * 0.48)
+      ..lineTo(cx + 5.5, h * 0.56);
+
+    // Bóng mảnh dưới mũi tên để luôn sắc nét
+    canvas.save();
+    canvas.translate(0, 1.0);
+    canvas.drawPath(
+      chevronPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.6
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0x55052E16),
+    );
+    canvas.restore();
+
+    canvas.drawPath(
+      chevronPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.3
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0xFFF8FAFC),
+    );
+  }
+
+  void _drawStar(
+    Canvas canvas,
+    Offset center, {
+    required double outerR,
+    required double innerR,
+    required Paint paint,
+  }) {
+    final path = Path();
+    for (int i = 0; i < 10; i++) {
+      final angle = -math.pi / 2 + i * (math.pi / 5);
+      final r = i.isEven ? outerR : innerR;
+      final px = center.dx + math.cos(angle) * r;
+      final py = center.dy + math.sin(angle) * r;
+      if (i == 0) {
+        path.moveTo(px, py);
+      } else {
+        path.lineTo(px, py);
+      }
+    }
+    path.close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ChristmasTreeBasePainter oldDelegate) => false;
+}
+
+/// Lớp đèn LED lấp lánh chạy dọc dây quấn quanh cây thông + ánh sao nhẹ trên đỉnh.
+/// Không dùng MaskFilter.blur — dùng 2 vòng tròn đồng tâm để đạt 60-120fps trên mọi thiết bị.
+class _ChristmasTreeLightsPainter extends CustomPainter {
+  final Animation<double> repaintListenable;
+
+  const _ChristmasTreeLightsPainter({required this.repaintListenable})
+      : super(repaint: repaintListenable);
+
+  static const _bulbs = <({double rx, double ry, Color color, double phase})>[
+    // Vòng trên
+    (rx: 0.36, ry: 0.35, color: Color(0xFFFEF08A), phase: 0.0),
+    (rx: 0.50, ry: 0.38, color: Color(0xFFFB7185), phase: 1.4),
+    (rx: 0.65, ry: 0.36, color: Color(0xFFFFFBEB), phase: 2.8),
+    // Vòng giữa
+    (rx: 0.27, ry: 0.54, color: Color(0xFFFBBF24), phase: 0.9),
+    (rx: 0.42, ry: 0.58, color: Color(0xFFFEF08A), phase: 2.3),
+    (rx: 0.59, ry: 0.58, color: Color(0xFFFB7185), phase: 3.7),
+    (rx: 0.74, ry: 0.55, color: Color(0xFFFFFBEB), phase: 5.0),
+    // Vòng dưới
+    (rx: 0.19, ry: 0.73, color: Color(0xFFFEF08A), phase: 1.8),
+    (rx: 0.37, ry: 0.77, color: Color(0xFFFB7185), phase: 3.1),
+    (rx: 0.54, ry: 0.78, color: Color(0xFFFBBF24), phase: 4.5),
+    (rx: 0.72, ry: 0.76, color: Color(0xFFFFFBEB), phase: 0.5),
+    (rx: 0.83, ry: 0.74, color: Color(0xFFFEF08A), phase: 2.1),
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final t = repaintListenable.value * math.pi * 2;
+
+    // 1. Vầng sáng thở dịu trên ngôi sao đỉnh cây
+    final starPulse = 0.5 + 0.5 * math.sin(t);
+    final starCenter = Offset(w * 0.5, h * 0.13);
+    canvas.drawCircle(
+      starCenter,
+      8.5 + starPulse * 2.5,
+      Paint()
+        ..color = Color.fromRGBO(253, 224, 71, 0.14 + starPulse * 0.14),
+    );
+
+    // 2. Các bóng đèn lấp lánh luân phiên quanh dây xoắn ốc
+    final haloPaint = Paint()..style = PaintingStyle.fill;
+    final corePaint = Paint()..style = PaintingStyle.fill;
+
+    for (final b in _bulbs) {
+      // Nhấp nháy mượt theo sóng sin riêng từng bóng
+      final twinkle = 0.5 + 0.5 * math.sin(t * 2.0 + b.phase);
+      final pos = Offset(w * b.rx, h * b.ry);
+
+      haloPaint.color = b.color.withValues(alpha: 0.18 + twinkle * 0.34);
+      canvas.drawCircle(pos, 2.8 + twinkle * 2.0, haloPaint);
+
+      corePaint.color = b.color.withValues(alpha: 0.58 + twinkle * 0.42);
+      canvas.drawCircle(pos, 1.35 + twinkle * 0.55, corePaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ChristmasTreeLightsPainter oldDelegate) {
+    return oldDelegate.repaintListenable != repaintListenable;
+  }
 }

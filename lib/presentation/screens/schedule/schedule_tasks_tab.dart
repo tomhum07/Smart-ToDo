@@ -1113,10 +1113,9 @@ class _ScheduleTasksTabState extends State<ScheduleTasksTab> {
               if (!show) return const SizedBox.shrink();
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
-                child: FloatingActionButton.small(
+                child: ChristmasScrollToTopButton(
                   heroTag: 'unified_scroll_top',
                   onPressed: _scrollToTop,
-                  child: const Icon(LucideIcons.arrowUp, size: 18),
                 ),
               );
             },

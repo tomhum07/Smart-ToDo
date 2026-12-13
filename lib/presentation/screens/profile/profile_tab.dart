@@ -311,6 +311,39 @@ class _ProfileTabState extends State<ProfileTab> {
                     ),
                   ],
                 ),
+                if (themeProvider.christmasThemeEnabled) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Icon(
+                        themeProvider.christmasSoundEnabled
+                            ? LucideIcons.volume2
+                            : LucideIcons.volumeX,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text('Âm thanh hiệu ứng lễ hội'),
+                            Text(
+                              themeProvider.christmasSoundEnabled
+                                  ? 'Phát tiếng Ho ho ho! khi mở ứng dụng'
+                                  : 'Đang tắt âm thanh màn hình loading',
+                              style: shadTheme.textTheme.muted,
+                            ),
+                          ],
+                        ),
+                      ),
+                      ShadSwitch(
+                        value: themeProvider.christmasSoundEnabled,
+                        onChanged: (v) =>
+                            themeProvider.setChristmasSoundEnabled(v),
+                      ),
+                    ],
+                  ),
+                ],
                 const Divider(height: 24),
 
                 // Chế độ Sáng / Tối / Hệ thống

@@ -248,14 +248,13 @@ class _TasksTabState extends State<TasksTab> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (_showScrollToTop) ...[
-            FloatingActionButton.small(
+            ChristmasScrollToTopButton(
               heroTag: 'tasks_scroll_top',
               onPressed: () => _scrollController.animateTo(
                 0,
                 duration: const Duration(milliseconds: 300),
                 curve: Curves.easeOut,
               ),
-              child: const Icon(LucideIcons.arrowUp, size: 18),
             ),
             const SizedBox(height: 8),
           ],
