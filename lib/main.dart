@@ -7,6 +7,7 @@ import 'core/routes/app_routes.dart';
 import 'core/theme/app_theme.dart';
 import 'data/services/fcm_service.dart';
 import 'data/services/notification_service.dart';
+import 'presentation/widgets/christmas_loading_overlay.dart';
 import 'presentation/widgets/christmas_overlay.dart';
 import 'providers/auth_provider.dart';
 import 'providers/note_provider.dart';
@@ -55,8 +56,13 @@ Future<void> main() async {
 
 class SmartTodoApp extends StatelessWidget {
   final ThemeProvider themeProvider;
+  final bool showChristmasSplash;
 
-  const SmartTodoApp({super.key, required this.themeProvider});
+  const SmartTodoApp({
+    super.key,
+    required this.themeProvider,
+    this.showChristmasSplash = true,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -97,9 +103,13 @@ class SmartTodoApp extends StatelessWidget {
                 onGenerateRoute: AppRoutes.onGenerateRoute,
                 builder: (context, child) {
                   return ShadAppBuilder(
-                    child: ChristmasOverlay(
-                      enabled: theme.christmasThemeEnabled,
-                      child: child!,
+                    child: ChristmasLoadingOverlay(
+                      enabled: showChristmasSplash &&
+                          theme.christmasThemeEnabled,
+                      child: ChristmasOverlay(
+                        enabled: theme.christmasThemeEnabled,
+                        child: child!,
+                      ),
                     ),
                   );
                 },

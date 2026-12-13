@@ -7,7 +7,12 @@ void main() {
   testWidgets('SmartTodoApp renders LoginScreen and unified 4 tabs cleanly',
       (tester) async {
     final themeProvider = ThemeProvider();
-    await tester.pumpWidget(SmartTodoApp(themeProvider: themeProvider));
+    await tester.pumpWidget(
+      SmartTodoApp(
+        themeProvider: themeProvider,
+        showChristmasSplash: false,
+      ),
+    );
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Smart Todo'), findsOneWidget);
@@ -49,6 +54,27 @@ void main() {
     expect(find.text('Giao diện Giáng sinh (Noel)'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Cập nhật ứng dụng'), 300);
     expect(find.text('Cập nhật ứng dụng'), findsOneWidget);
+  });
+
+  testWidgets('ChristmasLoadingOverlay renders and skips cleanly on tap',
+      (tester) async {
+    final themeProvider = ThemeProvider();
+    await tester.pumpWidget(
+      SmartTodoApp(
+        themeProvider: themeProvider,
+        showChristmasSplash: true,
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.text('Đang tải dữ liệu...'), findsOneWidget);
+    expect(find.text('Chạm để bỏ qua'), findsOneWidget);
+    expect(find.text('Ho ho ho!'), findsOneWidget);
+
+    await tester.tap(find.text('Chạm để bỏ qua'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Chạm để bỏ qua'), findsNothing);
   });
 
   test('AppUpdateService.isNewerVersion compares SemVer tags accurately', () {
